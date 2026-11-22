@@ -17,19 +17,18 @@ NSString *const kPTMCHUDElementsStandard =
     @"device,layersize,fps,fpsgraph,gputime,presentdelay,memory,thermal,gamemode";
 NSString *const kPTMCHUDElementsDetailed =
     @"device,layersize,layerscale,memory,refreshrate,thermal,gamemode,framenumber,fps,fpsgraph,"
-    @"gputime,presentdelay,frameinterval,frameintervalgraph,frameintervalhistogram,"
-    @"metalcpu,shaders,gputimeline";
+    @"gputime,presentdelay,frameinterval,frameintervalgraph,frameintervalhistogram,shaders";
 NSString *const kPTMCHUDElementsFull =
     @"device,layersize,layerscale,memory,refreshrate,thermal,gamemode,framenumber,fps,fpsgraph,"
     @"gputime,presentdelay,frameinterval,frameintervalgraph,frameintervalhistogram,"
-    @"metalcpu,shaders,gputimeline,disk,toplabeledcommandbuffers,toplabeledencoders";
+    @"shaders,metalcpu,gputimeline,disk,toplabeledcommandbuffers,toplabeledencoders";
 
 static NSString *g_currentHUDMode = @"off";
-static double g_currentHUDScale = 0.35;
+static double g_currentHUDScale = 0.15;
 
 static double ptmc_effective_scale(PTMCConfig *cfg) {
-    if (cfg && cfg.hudScale >= 0.15) return cfg.hudScale;
-    return g_currentHUDScale >= 0.15 ? g_currentHUDScale : 0.35;
+    if (cfg && cfg.hudScale >= 0.05 && cfg.hudScale <= 1.0) return cfg.hudScale;
+    return (g_currentHUDScale >= 0.05 && g_currentHUDScale <= 1.0) ? g_currentHUDScale : 0.15;
 }
 
 @implementation PTMCMetalHUD

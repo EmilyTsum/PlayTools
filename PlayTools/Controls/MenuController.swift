@@ -366,8 +366,8 @@ class MenuController {
         let hudModes: [(id: String, title: String)] = [
             ("off", "Off"),
             ("minimal", "Minimal (FPS)"),
-            ("standard", "Compact (Standard)"),
-            ("detailed", "Detailed (iPad Full)"),
+            ("standard", "Compact (Stable)"),
+            ("detailed", "Detailed (Stable)"),
             ("full", "Full (All Elements)")
         ]
         let hudActions = hudModes.map { entry in
