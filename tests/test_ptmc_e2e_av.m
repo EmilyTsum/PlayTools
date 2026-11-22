@@ -17,6 +17,7 @@
 typedef struct {
     double sampleRate;
     double phase;
+    float amplitude;
 } SineGenState;
 
 static OSStatus sine_render_cb(void *inRefCon,
@@ -31,8 +32,9 @@ static OSStatus sine_render_cb(void *inRefCon,
     SineGenState *st = (SineGenState *)inRefCon;
     double phase = st->phase;
     double step = (2.0 * M_PI * 440.0) / st->sampleRate;
+    float amp = st->amplitude;
     for (UInt32 i = 0; i < inNumberFrames; i++) {
-        float val = (float)(0.25 * sin(phase));
+        float val = amp > 0.0f ? (float)(amp * sin(phase)) : 0.0f;
         for (UInt32 c = 0; c < ioData->mNumberBuffers; c++) {
             float *dst = (float *)ioData->mBuffers[c].mData;
             if (dst) dst[i] = val;
@@ -44,10 +46,10 @@ static OSStatus sine_render_cb(void *inRefCon,
     return noErr;
 }
 
-static AudioUnit create_test_audio_unit(SineGenState *state) {
+static AudioUnit create_test_audio_unit(OSType subType, SineGenState *state) {
     AudioComponentDescription desc = {0};
     desc.componentType = kAudioUnitType_Output;
-    desc.componentSubType = kAudioUnitSubType_GenericOutput;
+    desc.componentSubType = subType;
     desc.componentManufacturer = kAudioUnitManufacturer_Apple;
 
     AudioComponent comp = AudioComponentFindNext(NULL, &desc);
@@ -68,8 +70,10 @@ static AudioUnit create_test_audio_unit(SineGenState *state) {
 
     assert(AudioUnitSetProperty(unit, kAudioUnitProperty_StreamFormat,
                                 kAudioUnitScope_Input, 0, &asbd, sizeof(asbd)) == noErr);
-    assert(AudioUnitSetProperty(unit, kAudioUnitProperty_StreamFormat,
-                                kAudioUnitScope_Output, 0, &asbd, sizeof(asbd)) == noErr);
+    if (subType == kAudioUnitSubType_GenericOutput) {
+        assert(AudioUnitSetProperty(unit, kAudioUnitProperty_StreamFormat,
+                                    kAudioUnitScope_Output, 0, &asbd, sizeof(asbd)) == noErr);
+    }
 
     AURenderCallbackStruct cb = {0};
     cb.inputProc = sine_render_cb;
@@ -219,19 +223,24 @@ static void run_capture_trial(NSString *audioFmt,
     assert(status != nil);
     NSNumber *encVideo = status[@"encodedVideoFrames"];
     NSNumber *encAudio = status[@"encodedAudioBuffers"];
+    NSNumber *nonZeroAudio = status[@"audioNonZeroBuffers"];
+    NSNumber *unitsActive = status[@"audioUnitsActive"];
     NSNumber *dropGPU = status[@"droppedGPU"];
     NSNumber *dropRes = status[@"droppedResidency"];
     NSNumber *dropEnc = status[@"droppedEncoder"];
     NSString *presentPath = status[@"presentPath"];
 
-    printf("TRIAL audio=%s path=%s encodedVideo=%lld encodedAudio=%lld presentPath=%s drops=(%lld,%lld,%lld)\n",
+    printf("TRIAL audio=%s path=%s encodedVideo=%lld encodedAudio=%lld nonZeroAudio=%lld units=%lld presentPath=%s drops=(%lld,%lld,%lld)\n",
            audioFmt.UTF8String, finalPath.UTF8String,
            encVideo.longLongValue, encAudio.longLongValue,
+           nonZeroAudio.longLongValue, unitsActive.longLongValue,
            presentPath.UTF8String,
            dropGPU.longLongValue, dropRes.longLongValue, dropEnc.longLongValue);
 
     assert(encVideo.longLongValue >= 50);
     assert(encAudio.longLongValue >= 40);
+    assert(nonZeroAudio.longLongValue >= 20);
+    assert(unitsActive.longLongValue >= 2);
     assert(dropGPU.longLongValue == 0);
     assert(dropRes.longLongValue == 0);
     assert(dropEnc.longLongValue == 0);
@@ -275,14 +284,21 @@ int main(void) {
         win.contentView = view;
         [win orderBack:nil];
 
-        SineGenState audioState = { .sampleRate = 48000.0, .phase = 0.0 };
-        AudioUnit unit = create_test_audio_unit(&audioState);
+        // Concurrent multi-unit setup:
+        // 1. Silent AUHAL DefaultOutput with non-interleaved client format (simulates idle Unity FMOD)
+        // 2. GenericOutput generating 440Hz sine wave with non-interleaved client format (simulates CriWare ADX2)
+        SineGenState silentState = { .sampleRate = 48000.0, .phase = 0.0, .amplitude = 0.0f };
+        SineGenState toneState = { .sampleRate = 48000.0, .phase = 0.0, .amplitude = 0.25f };
+        AudioUnit silentUnit = create_test_audio_unit(kAudioUnitSubType_DefaultOutput, &silentState);
+        AudioUnit toneUnit = create_test_audio_unit(kAudioUnitSubType_GenericOutput, &toneState);
 
-        run_capture_trial(@"pcm", @"/tmp/ptmc_v2_build/e2e_pcm.mov", layer, queue, unit);
-        run_capture_trial(@"aac", @"/tmp/ptmc_v2_build/e2e_aac.mov", layer, queue, unit);
+        run_capture_trial(@"pcm", @"/tmp/ptmc_v2_build/e2e_pcm.mov", layer, queue, toneUnit);
+        run_capture_trial(@"aac", @"/tmp/ptmc_v2_build/e2e_aac.mov", layer, queue, toneUnit);
 
-        AudioOutputUnitStop(unit);
-        AudioComponentInstanceDispose(unit);
+        AudioOutputUnitStop(toneUnit);
+        AudioOutputUnitStop(silentUnit);
+        AudioComponentInstanceDispose(toneUnit);
+        AudioComponentInstanceDispose(silentUnit);
         [win close];
         printf("ALL test_ptmc_e2e_av PASSED\n");
     }

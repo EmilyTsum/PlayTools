@@ -132,9 +132,13 @@ extension UIApplication {
         let next: String
         switch current {
         case "off":
+            next = "minimal"
+        case "minimal":
             next = "standard"
         case "standard":
             next = "detailed"
+        case "detailed":
+            next = "full"
         default:
             next = "off"
         }
@@ -361,8 +365,10 @@ class MenuController {
         let currentHUD = PTMCMetalHUD.currentHUDMode().lowercased()
         let hudModes: [(id: String, title: String)] = [
             ("off", "Off"),
-            ("standard", "Standard"),
-            ("detailed", "Detailed")
+            ("minimal", "Minimal (FPS)"),
+            ("standard", "Compact (Standard)"),
+            ("detailed", "Detailed (iPad Full)"),
+            ("full", "Full (All Elements)")
         ]
         let hudActions = hudModes.map { entry in
             UIAction(

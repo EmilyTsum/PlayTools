@@ -12,20 +12,34 @@
 #import <objc/message.h>
 #import <stdlib.h>
 
-NSString *const kPTMCHUDElementsStandard = @"device,layersize,fps,gputime,memory,thermal";
+NSString *const kPTMCHUDElementsMinimal = @"fps,gputime";
+NSString *const kPTMCHUDElementsStandard =
+    @"device,layersize,fps,fpsgraph,gputime,presentdelay,memory,thermal,gamemode";
 NSString *const kPTMCHUDElementsDetailed =
-    @"device,layersize,layerscale,memory,fps,fpsgraph,frameinterval,frameintervalgraph,"
-    @"frameintervalhistogram,presentdelay,gputime,gputimeline,metalcpu,shaders,thermal,"
-    @"framenumber,disk,toplabeledcommandbuffers,toplabeledencoders";
+    @"device,layersize,layerscale,memory,refreshrate,thermal,gamemode,framenumber,fps,fpsgraph,"
+    @"gputime,presentdelay,frameinterval,frameintervalgraph,frameintervalhistogram,"
+    @"metalcpu,shaders,gputimeline";
+NSString *const kPTMCHUDElementsFull =
+    @"device,layersize,layerscale,memory,refreshrate,thermal,gamemode,framenumber,fps,fpsgraph,"
+    @"gputime,presentdelay,frameinterval,frameintervalgraph,frameintervalhistogram,"
+    @"metalcpu,shaders,gputimeline,disk,toplabeledcommandbuffers,toplabeledencoders";
 
 static NSString *g_currentHUDMode = @"off";
+static double g_currentHUDScale = 0.35;
+
+static double ptmc_effective_scale(PTMCConfig *cfg) {
+    if (cfg && cfg.hudScale >= 0.15) return cfg.hudScale;
+    return g_currentHUDScale >= 0.15 ? g_currentHUDScale : 0.35;
+}
 
 @implementation PTMCMetalHUD
 
 + (NSString *)elementsForMode:(NSString *)mode customElements:(nullable NSString *)customElements {
     NSString *norm = mode.lowercaseString ?: @"off";
+    if ([norm isEqualToString:@"minimal"]) return kPTMCHUDElementsMinimal;
     if ([norm isEqualToString:@"standard"]) return kPTMCHUDElementsStandard;
     if ([norm isEqualToString:@"detailed"]) return kPTMCHUDElementsDetailed;
+    if ([norm isEqualToString:@"full"]) return kPTMCHUDElementsFull;
     if ([norm isEqualToString:@"custom"]) {
         NSString *trimmed = [customElements stringByTrimmingCharactersInSet:
                              [NSCharacterSet whitespaceAndNewlineCharacterSet]];
@@ -37,13 +51,18 @@ static NSString *g_currentHUDMode = @"off";
 + (void)bootstrapEarlyEnvironment {
     PTMCConfig *cfg = [PTMCConfig loadCurrentConfig];
     NSString *mode = cfg.hudMode.lowercaseString ?: @"off";
+    double scale = ptmc_effective_scale(cfg);
+    g_currentHUDScale = scale;
 
     const char *envEnabled = getenv("MTL_HUD_ENABLED");
     if ([mode isEqualToString:@"off"] && envEnabled && strcmp(envEnabled, "1") == 0) {
         const char *envElems = getenv("MTL_HUD_ELEMENTS");
         if (envElems && *envElems) {
             NSString *elems = [NSString stringWithUTF8String:envElems];
-            mode = [elems isEqualToString:kPTMCHUDElementsStandard] ? @"standard" : @"detailed";
+            if ([elems isEqualToString:kPTMCHUDElementsMinimal]) mode = @"minimal";
+            else if ([elems isEqualToString:kPTMCHUDElementsStandard]) mode = @"standard";
+            else if ([elems isEqualToString:kPTMCHUDElementsFull]) mode = @"full";
+            else mode = @"detailed";
         } else {
             mode = @"detailed";
         }
@@ -57,16 +76,15 @@ static NSString *g_currentHUDMode = @"off";
     }
 
     NSString *elements = [self elementsForMode:mode customElements:cfg.hudElements];
+    NSString *scaleStr = [NSString stringWithFormat:@"%.2f", scale];
     setenv("MTL_HUD_ENABLED", "1", 1);
+    setenv("MTL_HUD_ALIGNMENT", "topright", 1);
     setenv("MTL_HUD_DISABLE_MENU_BAR", "0", 1);
-    setenv("MTL_HUD_SHOW_VALUE_RANGE", "1", 1);
-    setenv("MTL_HUD_SHOW_METRICS_RANGE", "1", 1);
+    setenv("MTL_HUD_SCALE", scaleStr.UTF8String, 1);
+    unsetenv("MTL_HUD_SHOW_VALUE_RANGE");
+    unsetenv("MTL_HUD_SHOW_METRICS_RANGE");
     if (elements.length > 0) {
         setenv("MTL_HUD_ELEMENTS", elements.UTF8String, 1);
-    }
-    if (cfg.hudScale > 0.05) {
-        NSString *scaleStr = [NSString stringWithFormat:@"%.2f", cfg.hudScale];
-        setenv("MTL_HUD_SCALE", scaleStr.UTF8String, 1);
     }
     [[NSUserDefaults standardUserDefaults] setBool:YES forKey:@"MetalForceHudEnabled"];
 }
@@ -79,33 +97,49 @@ static NSString *g_currentHUDMode = @"off";
     if (!layer) return;
     SEL setter = NSSelectorFromString(@"setDeveloperHUDProperties:");
     if (![layer respondsToSelector:setter]) return;
-    NSDictionary *existing = [self capturePropertiesForLayer:layer supported:NULL];
-    NSMutableDictionary *props = existing ? [existing mutableCopy] : [NSMutableDictionary dictionary];
+    PTMCConfig *cfg = [PTMCConfig loadCurrentConfig];
+    double scale = ptmc_effective_scale(cfg);
+    g_currentHUDScale = scale;
+
     if ([mode isEqualToString:@"off"]) {
-        props[@"mode"] = @"disabled";
-    } else {
-        props[@"mode"] = @"default";
-        NSString *elems = [self elementsForMode:mode customElements:[PTMCConfig loadCurrentConfig].hudElements];
-        if (elems.length > 0) {
-            props[@"elements"] = [elems componentsSeparatedByString:@","];
-        }
+        ((void (*)(id, SEL, id))objc_msgSend)(layer, setter, @{ @"mode": @"disabled" });
+        return;
+    }
+
+    NSMutableDictionary *props = [NSMutableDictionary dictionary];
+    props[@"mode"] = @"default";
+    props[@"scale"] = @(scale);
+    props[@"alignment"] = @"topright";
+    NSString *elems = [self elementsForMode:mode customElements:cfg.hudElements];
+    if (elems.length > 0) {
+        props[@"elements"] = [elems componentsSeparatedByString:@","];
     }
     ((void (*)(id, SEL, id))objc_msgSend)(layer, setter, props);
+}
+
++ (void)applyCurrentModeToLayer:(CAMetalLayer *)layer {
+    [self applyMode:[self currentHUDMode] onLayer:layer];
 }
 
 + (void)setRuntimeHUDMode:(NSString *)mode {
     NSString *norm = mode.lowercaseString ?: @"off";
     g_currentHUDMode = norm;
     PTMCConfig *cfg = [PTMCConfig loadCurrentConfig];
+    double scale = ptmc_effective_scale(cfg);
+    g_currentHUDScale = scale;
+
     if ([norm isEqualToString:@"off"]) {
         setenv("MTL_HUD_ENABLED", "0", 1);
         [[NSUserDefaults standardUserDefaults] setBool:NO forKey:@"MetalForceHudEnabled"];
     } else {
         NSString *elems = [self elementsForMode:norm customElements:cfg.hudElements];
+        NSString *scaleStr = [NSString stringWithFormat:@"%.2f", scale];
         setenv("MTL_HUD_ENABLED", "1", 1);
+        setenv("MTL_HUD_ALIGNMENT", "topright", 1);
         setenv("MTL_HUD_DISABLE_MENU_BAR", "0", 1);
-        setenv("MTL_HUD_SHOW_VALUE_RANGE", "1", 1);
-        setenv("MTL_HUD_SHOW_METRICS_RANGE", "1", 1);
+        setenv("MTL_HUD_SCALE", scaleStr.UTF8String, 1);
+        unsetenv("MTL_HUD_SHOW_VALUE_RANGE");
+        unsetenv("MTL_HUD_SHOW_METRICS_RANGE");
         if (elems.length > 0) {
             setenv("MTL_HUD_ELEMENTS", elems.UTF8String, 1);
         }
@@ -152,7 +186,6 @@ static NSString *g_currentHUDMode = @"off";
     SEL setter = NSSelectorFromString(@"setDeveloperHUDProperties:");
     if (!layer || ![layer respondsToSelector:setter]) return;
     if (includeHUD) {
-        ((void (*)(id, SEL, id))objc_msgSend)(layer, setter, originalProperties);
         return;
     }
     NSMutableDictionary *props = originalProperties ? [originalProperties mutableCopy] : [NSMutableDictionary dictionary];
@@ -163,7 +196,11 @@ static NSString *g_currentHUDMode = @"off";
 + (void)restorePropertiesOnLayer:(CAMetalLayer *)layer originalProperties:(nullable NSDictionary *)originalProperties {
     SEL setter = NSSelectorFromString(@"setDeveloperHUDProperties:");
     if (!layer || ![layer respondsToSelector:setter]) return;
-    ((void (*)(id, SEL, id))objc_msgSend)(layer, setter, originalProperties);
+    if (originalProperties) {
+        ((void (*)(id, SEL, id))objc_msgSend)(layer, setter, originalProperties);
+    } else {
+        [self applyCurrentModeToLayer:layer];
+    }
 }
 
 @end

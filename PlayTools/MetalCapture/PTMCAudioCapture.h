@@ -16,7 +16,9 @@ typedef void (^PTMCAudioFormatHandler)(double sampleRate, UInt32 channels);
 
 @property (nonatomic, readonly) BOOL isCapturing;
 @property (nonatomic, readonly) uint64_t capturedBuffers;
+@property (nonatomic, readonly) uint64_t nonZeroBuffers;
 @property (nonatomic, readonly) uint64_t droppedChunks;
+@property (nonatomic, readonly) NSUInteger activeUnitCount;
 @property (nonatomic, readonly) double activeSampleRate;
 @property (nonatomic, readonly) UInt32 activeChannels;
 

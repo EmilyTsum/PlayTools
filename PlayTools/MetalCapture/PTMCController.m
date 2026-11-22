@@ -363,6 +363,8 @@ static void ptmc_max_u64(atomic_uint_fast64_t *target, uint64_t value) {
         @"capturedFrames": @(session.capturedFrames),
         @"encodedVideoFrames": @(session.encodedVideoFrames),
         @"encodedAudioBuffers": @(session.encodedAudioBuffers),
+        @"audioUnitsActive": @([PTMCAudioCapture sharedCapture].activeUnitCount),
+        @"audioNonZeroBuffers": @([PTMCAudioCapture sharedCapture].nonZeroBuffers),
         @"droppedGPU": @(session.droppedGPU),
         @"droppedResidency": @(session.droppedResidency),
         @"droppedEncoder": @(session.droppedEncoder),

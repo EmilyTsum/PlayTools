@@ -43,6 +43,7 @@ class AKPlugin: NSObject, Plugin {
                 window.contentAspectRatio = aspectRatio
             }
 
+            self.applyDirectDisplay(to: window)
             NSWindow.allowsAutomaticWindowTabbing = true
         }
 
@@ -69,7 +70,36 @@ class AKPlugin: NSObject, Plugin {
                 if let aspectRatio = self.aspectRatioSetting {
                     win.contentAspectRatio = aspectRatio
                 }
+
+                self.applyDirectDisplay(to: win)
         }
+
+        NotificationCenter.default.addObserver(
+            forName: NSWindow.didEnterFullScreenNotification,
+            object: nil,
+            queue: .main) { notif in
+                if let win = notif.object as? NSWindow {
+                    self.applyDirectDisplay(to: win)
+                }
+        }
+
+        NotificationCenter.default.addObserver(
+            forName: NSWindow.didExitFullScreenNotification,
+            object: nil,
+            queue: .main) { notif in
+                if let win = notif.object as? NSWindow {
+                    self.applyDirectDisplay(to: win)
+                }
+        }
+    }
+
+    private func applyDirectDisplay(to window: NSWindow) {
+        guard ProcessInfo.processInfo.environment["PTMC_DIRECT_DISPLAY"] == "1" else {
+            return
+        }
+        window.isOpaque = true
+        window.backgroundColor = .black
+        window.hasShadow = !window.styleMask.contains(.fullScreen)
     }
 
     var screenCount: Int {

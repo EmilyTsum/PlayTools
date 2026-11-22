@@ -552,6 +552,7 @@ static void ptmc_write_bool_prop(id obj, SEL setter, BOOL val) {
     BOOL _originalEDR;
     CGColorSpaceRef _originalColorSpace;
     BOOL _hasDeveloperHUDProperties;
+    BOOL _hudPolicyApplied;
     NSDictionary *_originalHUDProperties;
 }
 @property (nonatomic, strong, nullable, readwrite) CAMetalLayer *captureLayer;
@@ -658,6 +659,7 @@ static void ptmc_write_bool_prop(id obj, SEL setter, BOOL val) {
         _originalColorSpace = origCS ? CGColorSpaceRetain(origCS) : NULL;
         _originalHUDProperties = [PTMCMetalHUD capturePropertiesForLayer:layer
                                                                supported:&_hasDeveloperHUDProperties];
+        _hudPolicyApplied = NO;
         _metalHUDSuppressed = NO;
     }
 
@@ -687,11 +689,17 @@ static void ptmc_write_bool_prop(id obj, SEL setter, BOOL val) {
             layer.colorspace = sRGB;
         }
     }
-    if (_hasDeveloperHUDProperties) {
-        [PTMCMetalHUD applyCapturePolicyToLayer:layer
-                                     includeHUD:self.includeMetalHUDInCapture
-                             originalProperties:_originalHUDProperties];
-        _metalHUDSuppressed = !self.includeMetalHUDInCapture;
+    // Apply Metal HUD capture policy ONCE per session/layer to prevent per-frame HUD overlay flicker.
+    if (_hasDeveloperHUDProperties && !_hudPolicyApplied) {
+        _hudPolicyApplied = YES;
+        if (!self.includeMetalHUDInCapture) {
+            [PTMCMetalHUD applyCapturePolicyToLayer:layer
+                                         includeHUD:NO
+                                 originalProperties:_originalHUDProperties];
+            _metalHUDSuppressed = YES;
+        } else {
+            _metalHUDSuppressed = NO;
+        }
     }
     self.colorSpaceName = ptmc_colorspace_name(layer.colorspace);
 }
@@ -712,7 +720,7 @@ static void ptmc_write_bool_prop(id obj, SEL setter, BOOL val) {
         if (_originalColorSpace) {
             layer.colorspace = _originalColorSpace;
         }
-        if (_hasDeveloperHUDProperties) {
+        if (_hasDeveloperHUDProperties && _metalHUDSuppressed) {
             [PTMCMetalHUD restorePropertiesOnLayer:layer originalProperties:_originalHUDProperties];
         }
     }
@@ -725,6 +733,7 @@ static void ptmc_write_bool_prop(id obj, SEL setter, BOOL val) {
     _hasOriginalDisplaySync = NO;
     _hasOriginalEDR = NO;
     _hasDeveloperHUDProperties = NO;
+    _hudPolicyApplied = NO;
     _originalHUDProperties = nil;
     _metalHUDSuppressed = NO;
 }
