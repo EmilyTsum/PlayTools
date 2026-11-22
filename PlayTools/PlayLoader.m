@@ -12,6 +12,9 @@
 #import <sys/utsname.h>
 #import "NSObject+Swizzle.h"
 #import <dlfcn.h>
+#import "MetalCapture/PTMCController.h"
+#import "MetalHUD/PTMCMetalHUD.h"
+#import "Display/PTMCDirectDisplay.h"
 
 @import MachO;
 
@@ -330,6 +333,10 @@ DYLD_INTERPOSE(pt_usleep, usleep)
 @implementation PlayLoader
 
 static void __attribute__((constructor)) initialize(void) {
+    [PTMCMetalHUD bootstrapEarlyEnvironment];
+    [PTMCDirectDisplay initializeIfEnabled];
+    [PTMCController initializeRuntime];
+
     [PlayCover launch];
     
     if (ue_status == 0) {

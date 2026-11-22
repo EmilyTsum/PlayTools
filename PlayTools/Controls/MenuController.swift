@@ -113,6 +113,35 @@ extension UIApplication {
             ModeAutomaton.onCmdK()
         }
     }
+
+    @objc
+    func toggleMetalCapture(_ sender: AnyObject) {
+        let controller = PTMCController.shared()
+        let wasRecording = controller.isRecording
+        controller.toggleRecording()
+        let msg = wasRecording
+            ? "Stopping Metal capture..."
+            : "Starting Metal capture (\(controller.statusMessage))"
+        Toast.showOver(msg: msg)
+        MenuController.rebuildCaptureMenus()
+    }
+
+    @objc
+    func cycleMetalHUDMode(_ sender: AnyObject) {
+        let current = PTMCMetalHUD.currentHUDMode().lowercased()
+        let next: String
+        switch current {
+        case "off":
+            next = "standard"
+        case "standard":
+            next = "detailed"
+        default:
+            next = "off"
+        }
+        PTMCMetalHUD.setRuntimeHUDMode(next)
+        Toast.showOver(msg: "Metal HUD: \(next.capitalized)")
+        MenuController.rebuildCaptureMenus()
+    }
 }
 
 extension UIViewController {
@@ -197,6 +226,7 @@ class MenuController {
         if Toucher.logEnabled {
             builder.insertSibling(MenuController.debuggingMenu(), afterMenu: .view)
         }
+        builder.insertSibling(MenuController.captureMenu(), afterMenu: .view)
         builder.insertSibling(MenuController.keymappingMenu(), afterMenu: .view)
     }
 
@@ -285,6 +315,91 @@ class MenuController {
                       options: [],
                       children: [arrowKeysGroup])
     }
+
+    static func rebuildCaptureMenus() {
+        if #available(iOS 26.0, *) {
+            UIMainMenuSystem.shared.setNeedsRebuild()
+        } else {
+            UIMenuSystem.main.setNeedsRebuild()
+        }
+    }
+
+    static func captureMenu() -> UIMenu {
+        let controller = PTMCController.shared()
+        let recordTitle = controller.isRecording
+            ? NSLocalizedString("menu.capture.stop", tableName: "Playtools",
+                                value: "Stop Recording", comment: "")
+            : NSLocalizedString("menu.capture.start", tableName: "Playtools",
+                                value: "Start Recording", comment: "")
+        let recordCommand = UIKeyCommand(
+            title: recordTitle,
+            image: UIImage(systemName: controller.isRecording ? "stop.circle.fill" : "record.circle"),
+            action: #selector(UIApplication.toggleMetalCapture(_:)),
+            input: "R",
+            modifierFlags: [.command, .shift]
+        )
+
+        let cycleHUDCommand = UIKeyCommand(
+            title: NSLocalizedString("menu.capture.cycleHUD", tableName: "Playtools",
+                                     value: "Cycle Metal HUD", comment: ""),
+            image: UIImage(systemName: "gauge.with.dots.needle.67percent"),
+            action: #selector(UIApplication.cycleMetalHUDMode(_:)),
+            input: "H",
+            modifierFlags: [.command, .shift]
+        )
+
+        let statusAction = UIAction(
+            title: NSLocalizedString("menu.capture.status", tableName: "Playtools",
+                                     value: "Show Capture Status", comment: ""),
+            image: UIImage(systemName: "info.circle")
+        ) { _ in
+            let current = PTMCController.shared()
+            let dir = PTMCConfig.loadCurrent().outputDirectory
+            Toast.showOver(msg: "Capture [\(current.phase)]: \(current.statusMessage)\n\(dir)")
+        }
+
+        let currentHUD = PTMCMetalHUD.currentHUDMode().lowercased()
+        let hudModes: [(id: String, title: String)] = [
+            ("off", "Off"),
+            ("standard", "Standard"),
+            ("detailed", "Detailed")
+        ]
+        let hudActions = hudModes.map { entry in
+            UIAction(
+                title: entry.title,
+                state: currentHUD == entry.id ? .on : .off
+            ) { _ in
+                PTMCMetalHUD.setRuntimeHUDMode(entry.id)
+                Toast.showOver(msg: "Metal HUD: \(entry.title)")
+                rebuildCaptureMenus()
+            }
+        }
+        let hudMenu = UIMenu(
+            title: NSLocalizedString("menu.capture.hud", tableName: "Playtools",
+                                     value: "Metal HUD", comment: ""),
+            image: UIImage(systemName: "speedometer"),
+            identifier: .metalHUDOptionsMenu,
+            options: [],
+            children: hudActions
+        )
+
+        let captureGroup = UIMenu(
+            title: "",
+            image: nil,
+            identifier: .captureOptionsMenu,
+            options: .displayInline,
+            children: [recordCommand, cycleHUDCommand, statusAction, hudMenu]
+        )
+
+        return UIMenu(
+            title: NSLocalizedString("menu.capture", tableName: "Playtools",
+                                     value: "Capture & HUD", comment: ""),
+            image: nil,
+            identifier: .captureMenu,
+            options: [],
+            children: [captureGroup]
+        )
+    }
 }
 
 extension UIMenu.Identifier {
@@ -293,4 +408,7 @@ extension UIMenu.Identifier {
     static var debuggingMenu: UIMenu.Identifier { UIMenu.Identifier("io.playcover.PlayTools.menus.debug") }
     static var debuggingOptionsMenu: UIMenu.Identifier { UIMenu.Identifier("io.playcover.PlayTools.menus.debugging") }
     static var rotationOptionsMenu: UIMenu.Identifier { UIMenu.Identifier("io.playcover.PlayTools.menus.rotation") }
+    static var captureMenu: UIMenu.Identifier { UIMenu.Identifier("io.playcover.PlayTools.menus.capture") }
+    static var captureOptionsMenu: UIMenu.Identifier { UIMenu.Identifier("io.playcover.PlayTools.menus.captureOptions") }
+    static var metalHUDOptionsMenu: UIMenu.Identifier { UIMenu.Identifier("io.playcover.PlayTools.menus.metalHUD") }
 }
