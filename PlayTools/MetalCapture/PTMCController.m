@@ -117,6 +117,7 @@ static void ptmc_max_u64(atomic_uint_fast64_t *target, uint64_t value) {
         (void)t;
         [PTMCMetalHUD reloadFromConfig];
         [[PTMCRecordingHUD sharedHUD] reloadFromConfig];
+        [PTMCDirectDisplay reloadFromConfig];
         PTMCController *strongSelf = weakSelf;
         if (strongSelf) {
             PTMCConfig *fresh = [PTMCConfig loadCurrentConfig];
@@ -124,7 +125,10 @@ static void ptmc_max_u64(atomic_uint_fast64_t *target, uint64_t value) {
                 strongSelf->_activeConfig = fresh;
             }
         }
+        BOOL directEnabled = [PTMCDirectDisplay isEnabled];
         dispatch_async(dispatch_get_main_queue(), ^{
+            [[NSNotificationCenter defaultCenter] postNotificationName:@"io.playcover.ptmc.directDisplayChanged"
+                                                                object:@(directEnabled)];
             [[NSNotificationCenter defaultCenter] postNotificationName:@"io.playcover.ptmc.menuRebuild" object:nil];
         });
     });
@@ -170,17 +174,20 @@ static void ptmc_max_u64(atomic_uint_fast64_t *target, uint64_t value) {
 
 - (void)stopRecordingWithCompletion:(nullable void (^)(BOOL, NSString * _Nullable, NSString * _Nullable))completion {
     dispatch_async(_controlQueue, ^{
+        CAMetalLayer *layer = self->_metalHook.captureLayer;
         if (!atomic_exchange_explicit(&self->_requested, false, memory_order_acq_rel) && !self->_session) {
             [self stopHeartbeatTimer];
             [self->_metalHook uninstallHooks];
-            [PTMCDirectDisplay applyToLayer:nil recording:NO];
+            [PTMCDirectDisplay applyToLayer:layer recording:NO];
+            [PTMCDirectDisplay optimizeAllWindows];
             if (completion) completion(NO, self.lastOutputPath, @"No active recording");
             return;
         }
 
         [self stopHeartbeatTimer];
         [self->_metalHook uninstallHooks];
-        [PTMCDirectDisplay applyToLayer:nil recording:NO];
+        [PTMCDirectDisplay applyToLayer:layer recording:NO];
+        [PTMCDirectDisplay optimizeAllWindows];
 
         PTMCSession *ending = self->_session;
         self->_session = nil;
@@ -372,21 +379,18 @@ static void ptmc_max_u64(atomic_uint_fast64_t *target, uint64_t value) {
     [self publishStatusWithPhase:phase message:message session:session writeDisk:YES];
 }
 
-- (void)publishStatusWithPhase:(NSString *)phase
-                       message:(NSString *)message
-                       session:(nullable PTMCSession *)session
-                     writeDisk:(BOOL)writeDisk {
-    self.phase = phase;
-    self.statusMessage = message;
+- (NSDictionary<NSString *, id> *)buildStatusPayloadWithPhase:(NSString *)phase
+                                                   message:(NSString *)message
+                                                   session:(nullable PTMCSession *)session {
     PTMCConfig *cfg = _activeConfig ?: [PTMCConfig loadCurrentConfig];
-    NSString *statusPath = cfg.statusFilePath;
-
     uint64_t nowTick = mach_continuous_time();
     double elapsedSec = (_sessionStartTick > 0 && nowTick > _sessionStartTick)
         ? (double)PTMCTicksToNs(nowTick - _sessionStartTick) / 1e9
         : 0.0;
+    PTMCAudioCapture *audioCap = [PTMCAudioCapture sharedCapture];
+    NSDictionary *displayDiag = [PTMCDirectDisplay currentDiagnostics];
 
-    NSDictionary *payload = @{
+    return @{
         @"bundleIdentifier": PTMCBundleIdentifier(),
         @"phase": phase ?: @"idle",
         @"message": message ?: @"",
@@ -400,14 +404,19 @@ static void ptmc_max_u64(atomic_uint_fast64_t *target, uint64_t value) {
         @"outputHeight": @(session.outputHeight),
         @"fps": @(cfg.fps),
         @"codec": cfg.codec ?: @"hevc",
+        @"bitrateMbps": @(MAX(1L, (long)(cfg.bitrate / 1000000))),
+        @"includeMetalHUDInCapture": @(cfg.includeMetalHUDInCapture),
         @"audioFormat": cfg.audioEnabled ? (cfg.audioFormat ?: @"pcm") : @"off",
+        @"audioEngine": @"AUHAL",
+        @"audioSampleRate": @(audioCap.activeSampleRate),
+        @"audioChannels": @(audioCap.activeChannels),
         @"hudMode": [PTMCMetalHUD currentHUDMode],
         @"recordingOverlayMode": [PTMCRecordingHUD sharedHUD].overlayMode,
         @"capturedFrames": @(session.capturedFrames),
         @"encodedVideoFrames": @(session.encodedVideoFrames),
         @"encodedAudioBuffers": @(session.encodedAudioBuffers),
-        @"audioUnitsActive": @([PTMCAudioCapture sharedCapture].activeUnitCount),
-        @"audioNonZeroBuffers": @([PTMCAudioCapture sharedCapture].nonZeroBuffers),
+        @"audioUnitsActive": @(audioCap.activeUnitCount),
+        @"audioNonZeroBuffers": @(audioCap.nonZeroBuffers),
         @"droppedGPU": @(session.droppedGPU),
         @"droppedResidency": @(session.droppedResidency),
         @"droppedEncoder": @(session.droppedEncoder),
@@ -425,8 +434,30 @@ static void ptmc_max_u64(atomic_uint_fast64_t *target, uint64_t value) {
         @"maxEncoderQueueUs": @(session.maxEncoderQueueUs),
         @"maxVTCallbackUs": @(session.maxVTCallbackUs),
         @"directDisplay": @([PTMCDirectDisplay isEnabled]),
+        @"displayDiagnostics": displayDiag ?: @{},
         @"timestamp": @([[NSDate date] timeIntervalSince1970])
     };
+}
+
+- (NSDictionary<NSString *, id> *)currentStatusSnapshot {
+    __block NSDictionary<NSString *, id> *snapshot = nil;
+    dispatch_sync(_controlQueue, ^{
+        snapshot = [self buildStatusPayloadWithPhase:self.phase
+                                             message:self.statusMessage
+                                             session:self->_session];
+    });
+    return snapshot ?: @{};
+}
+
+- (void)publishStatusWithPhase:(NSString *)phase
+                       message:(NSString *)message
+                       session:(nullable PTMCSession *)session
+                     writeDisk:(BOOL)writeDisk {
+    self.phase = phase;
+    self.statusMessage = message;
+    PTMCConfig *cfg = _activeConfig ?: [PTMCConfig loadCurrentConfig];
+    NSString *statusPath = cfg.statusFilePath;
+    NSDictionary *payload = [self buildStatusPayloadWithPhase:phase message:message session:session];
 
     [[PTMCRecordingHUD sharedHUD] updateWithStatusPayload:payload];
     if (!writeDisk || statusPath.length == 0) return;

@@ -5,6 +5,7 @@
 
 #import "PTMCMetalHook.h"
 #import "PTMCConfig.h"
+#import "../Display/PTMCDirectDisplay.h"
 #import "../MetalHUD/PTMCMetalHUD.h"
 #import <TargetConditionals.h>
 #if TARGET_OS_IPHONE
@@ -750,7 +751,7 @@ static void ptmc_write_bool_prop(id obj, SEL setter, BOOL val) {
 - (void)restoreLayerState {
     CAMetalLayer *layer = self.captureLayer;
     if (layer) {
-        layer.framebufferOnly = _originalFramebufferOnly;
+        layer.framebufferOnly = [PTMCDirectDisplay isEnabled] ? YES : _originalFramebufferOnly;
         if (_originalMaxDrawableCount >= 2 && layer.maximumDrawableCount != _originalMaxDrawableCount) {
             layer.maximumDrawableCount = _originalMaxDrawableCount;
         }

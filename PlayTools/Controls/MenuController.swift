@@ -119,10 +119,21 @@ extension UIApplication {
         let controller = PTMCController.shared()
         let wasRecording = controller.isRecording
         controller.toggleRecording()
-        let msg = wasRecording
-            ? "Stopping Metal capture..."
-            : "Starting Metal capture (\(controller.statusMessage))"
-        Toast.showOver(msg: msg)
+        if wasRecording {
+            PTMCRecordingHUD.shared().showTransientStatusTitle(
+                "Capture",
+                detail: "Stopping...",
+                accent: "warn",
+                duration: 1.5
+            )
+        } else if !PTMCConfig.loadCurrent().enabled {
+            PTMCRecordingHUD.shared().showTransientStatusTitle(
+                "Capture",
+                detail: "Disabled in Settings",
+                accent: "warn",
+                duration: 2.2
+            )
+        }
         MenuController.rebuildCaptureMenus()
     }
 
@@ -143,7 +154,25 @@ extension UIApplication {
             next = "off"
         }
         PTMCMetalHUD.setRuntimeHUDMode(next)
-        Toast.showOver(msg: "Metal HUD: \(next.capitalized)")
+        PTMCRecordingHUD.shared().showTransientStatusTitle(
+            "Metal HUD",
+            detail: PTMCHUDTheme.displayName(forHUDMode: next),
+            accent: next == "off" ? "warn" : "good",
+            duration: 1.8
+        )
+        MenuController.rebuildCaptureMenus()
+    }
+
+    @objc
+    func toggleDirectFullscreenMode(_ sender: AnyObject) {
+        let enabled = AKInterface.shared?.toggleBorderlessFullscreen() ?? false
+        PTMCDirectDisplay.optimizeAllWindows()
+        PTMCRecordingHUD.shared().showTransientStatusTitle(
+            "Direct FS",
+            detail: enabled ? "Borderless Edge-to-Edge" : "Windowed",
+            accent: enabled ? "good" : "accent",
+            duration: 1.8
+        )
         MenuController.rebuildCaptureMenus()
     }
 }
@@ -364,14 +393,27 @@ class MenuController {
             modifierFlags: [.command, .shift]
         )
 
+        let directFSActive = AKInterface.shared?.isBorderlessFullscreen ?? false
+        let directFSCommand = UIKeyCommand(
+            title: NSLocalizedString("menu.capture.directFullscreen", tableName: "Playtools",
+                                     value: "Direct Fullscreen (Edge-to-Edge)", comment: ""),
+            image: UIImage(systemName: directFSActive
+                ? "arrow.down.right.and.arrow.up.left"
+                : "arrow.up.left.and.arrow.down.right"),
+            action: #selector(UIApplication.toggleDirectFullscreenMode(_:)),
+            input: "D",
+            modifierFlags: [.control, .command]
+        )
+        directFSCommand.state = directFSActive ? .on : .off
+
         let statusAction = UIAction(
             title: NSLocalizedString("menu.capture.status", tableName: "Playtools",
-                                     value: "Show Capture Status", comment: ""),
+                                     value: "Show Capture & Display Status", comment: ""),
             image: UIImage(systemName: "info.circle")
         ) { _ in
-            let current = PTMCController.shared()
-            let dir = PTMCConfig.loadCurrent().outputDirectory
-            Toast.showOver(msg: "Capture [\(current.phase)]: \(current.statusMessage)\n\(dir)")
+            PTMCDirectDisplay.optimizeAllWindows()
+            let snapshot = PTMCController.shared().currentStatusSnapshot()
+            PTMCRecordingHUD.shared().showCaptureStatusSnapshot(snapshot, duration: 4.5)
         }
 
         let currentHUD = PTMCMetalHUD.currentHUDMode().lowercased()
@@ -388,7 +430,12 @@ class MenuController {
                 state: currentHUD == entry.id ? .on : .off
             ) { _ in
                 PTMCMetalHUD.setRuntimeHUDMode(entry.id)
-                Toast.showOver(msg: "Metal HUD: \(entry.title)")
+                PTMCRecordingHUD.shared().showTransientStatusTitle(
+                    "Metal HUD",
+                    detail: entry.title,
+                    accent: entry.id == "off" ? "warn" : "good",
+                    duration: 1.8
+                )
                 rebuildCaptureMenus()
             }
         }
@@ -413,7 +460,12 @@ class MenuController {
                 state: currentOverlay == entry.id ? .on : .off
             ) { _ in
                 PTMCRecordingHUD.shared().setOverlayMode(entry.id, persist: true)
-                Toast.showOver(msg: "Recording Overlay: \(entry.title)")
+                PTMCRecordingHUD.shared().showTransientStatusTitle(
+                    "Recording Overlay",
+                    detail: entry.title,
+                    accent: entry.id == "off" ? "warn" : "accent",
+                    duration: 1.8
+                )
                 rebuildCaptureMenus()
             }
         }
@@ -431,7 +483,7 @@ class MenuController {
             image: nil,
             identifier: .captureOptionsMenu,
             options: .displayInline,
-            children: [recordCommand, cycleHUDCommand, statusAction, hudMenu, overlayMenu]
+            children: [recordCommand, cycleHUDCommand, directFSCommand, statusAction, hudMenu, overlayMenu]
         )
 
         return UIMenu(

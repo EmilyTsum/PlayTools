@@ -4,6 +4,7 @@
 //
 
 #import "PTMCMetalHUD.h"
+#import "PTMCHUDTheme.h"
 #import "../MetalCapture/PTMCConfig.h"
 #import <TargetConditionals.h>
 #if TARGET_OS_IPHONE
@@ -35,21 +36,23 @@ static double g_currentHUDScale = 0.15;
 @end
 
 static double ptmc_effective_scale(PTMCConfig *cfg) {
-    if (cfg && cfg.hudScale >= 0.05 && cfg.hudScale <= 1.0) return cfg.hudScale;
-    return (g_currentHUDScale >= 0.05 && g_currentHUDScale <= 1.0) ? g_currentHUDScale : 0.15;
+    if (cfg && cfg.hudScale >= 0.05 && cfg.hudScale <= 1.0) return [PTMCHUDTheme effectiveScaleForConfig:cfg];
+    return (g_currentHUDScale >= 0.05 && g_currentHUDScale <= 1.0)
+        ? g_currentHUDScale
+        : [PTMCHUDTheme defaultHUDScale];
 }
 
 static void ptmc_apply_env_for_hud(NSString *mode, PTMCConfig *cfg) {
     double scale = ptmc_effective_scale(cfg);
     g_currentHUDScale = scale;
     if ([mode isEqualToString:@"off"]) {
-        setenv("MTL_HUD_ENABLED", "0", 1);
+        unsetenv("MTL_HUD_ENABLED");
         [[NSUserDefaults standardUserDefaults] setBool:NO forKey:@"MetalForceHudEnabled"];
     } else {
         NSString *elems = [PTMCMetalHUD elementsForMode:mode customElements:cfg.hudElements];
         NSString *scaleStr = [NSString stringWithFormat:@"%.2f", scale];
         setenv("MTL_HUD_ENABLED", "1", 1);
-        setenv("MTL_HUD_ALIGNMENT", "topright", 1);
+        setenv("MTL_HUD_ALIGNMENT", [PTMCHUDTheme defaultHUDAlignment].UTF8String, 1);
         setenv("MTL_HUD_DISABLE_MENU_BAR", "0", 1);
         setenv("MTL_HUD_SCALE", scaleStr.UTF8String, 1);
         unsetenv("MTL_HUD_SHOW_VALUE_RANGE");
@@ -113,24 +116,7 @@ static void ptmc_apply_to_all_scenes(NSString *mode) {
     }
 
     g_currentHUDMode = mode;
-    if ([mode isEqualToString:@"off"]) {
-        unsetenv("MTL_HUD_ENABLED");
-        [[NSUserDefaults standardUserDefaults] setBool:NO forKey:@"MetalForceHudEnabled"];
-        return;
-    }
-
-    NSString *elements = [self elementsForMode:mode customElements:cfg.hudElements];
-    NSString *scaleStr = [NSString stringWithFormat:@"%.2f", scale];
-    setenv("MTL_HUD_ENABLED", "1", 1);
-    setenv("MTL_HUD_ALIGNMENT", "topright", 1);
-    setenv("MTL_HUD_DISABLE_MENU_BAR", "0", 1);
-    setenv("MTL_HUD_SCALE", scaleStr.UTF8String, 1);
-    unsetenv("MTL_HUD_SHOW_VALUE_RANGE");
-    unsetenv("MTL_HUD_SHOW_METRICS_RANGE");
-    if (elements.length > 0) {
-        setenv("MTL_HUD_ELEMENTS", elements.UTF8String, 1);
-    }
-    [[NSUserDefaults standardUserDefaults] setBool:YES forKey:@"MetalForceHudEnabled"];
+    ptmc_apply_env_for_hud(mode, cfg);
 }
 
 + (NSString *)currentHUDMode {
@@ -153,7 +139,7 @@ static void ptmc_apply_to_all_scenes(NSString *mode) {
     NSMutableDictionary *props = [NSMutableDictionary dictionary];
     props[@"mode"] = @"default";
     props[@"scale"] = @(scale);
-    props[@"alignment"] = @"topright";
+    props[@"alignment"] = [PTMCHUDTheme defaultHUDAlignment];
     NSString *elems = [self elementsForMode:mode customElements:cfg.hudElements];
     if (elems.length > 0) {
         props[@"elements"] = [elems componentsSeparatedByString:@","];

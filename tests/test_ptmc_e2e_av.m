@@ -1,7 +1,9 @@
 #import "../PlayTools/Display/PTMCDirectDisplay.h"
 #import "../PlayTools/MetalCapture/PTMCConfig.h"
 #import "../PlayTools/MetalCapture/PTMCController.h"
+#import "../PlayTools/MetalHUD/PTMCHUDTheme.h"
 #import "../PlayTools/MetalHUD/PTMCMetalHUD.h"
+#import "../PlayTools/MetalHUD/PTMCRecordingHUD.h"
 #import <AppKit/AppKit.h>
 #import <AudioToolbox/AudioToolbox.h>
 #import <Foundation/Foundation.h>
@@ -247,6 +249,17 @@ static void run_capture_trial(NSString *audioFmt,
     assert(dropEnc.longLongValue == 0);
     NSString *expectedPath = includeHUD ? @"post_present_hud" : @"same_command_buffer";
     assert([presentPath isEqualToString:expectedPath]);
+
+    assert(layer.framebufferOnly == YES);
+    NSDictionary *diag = [PTMCDirectDisplay currentDiagnostics];
+    assert([diag[@"enabled"] boolValue] == YES);
+    assert([diag[@"recording"] boolValue] == NO);
+    assert([diag[@"framebufferOnly"] boolValue] == YES);
+
+    NSDictionary *snap = [[PTMCController sharedController] currentStatusSnapshot];
+    assert([snap[@"audioEngine"] isEqualToString:@"AUHAL"]);
+    assert([snap[@"includeMetalHUDInCapture"] boolValue] == includeHUD);
+    assert([snap[@"displayDiagnostics"] isKindOfClass:[NSDictionary class]]);
 }
 
 int main(void) {
@@ -258,6 +271,11 @@ int main(void) {
         [PTMCMetalHUD bootstrapEarlyEnvironment];
         [PTMCDirectDisplay initializeIfEnabled];
         [PTMCController initializeRuntime];
+
+        assert(fabs([PTMCHUDTheme effectiveScaleForConfig:nil] - 0.15) < 0.001);
+        assert([[PTMCHUDTheme displayNameForPresentPath:@"post_present_hud"] isEqualToString:@"Post-Present HUD"]);
+        assert([[PTMCHUDTheme displayNameForPresentPath:@"same_command_buffer"] isEqualToString:@"Same CmdBuf"]);
+        assert([PTMCRecordingHUD sharedHUD].isAttachedToWindow == NO);
 
         [NSApplication sharedApplication];
 

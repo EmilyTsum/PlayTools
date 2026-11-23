@@ -21,6 +21,7 @@ FOUNDATION_EXPORT const unsigned char PlayToolsVersionString[];
 #import "PTMCConfig.h"
 #import "PTMCController.h"
 #import "PTMCMetalHUD.h"
+#import "PTMCHUDTheme.h"
 #import "PTMCRecordingHUD.h"
 #import "PTMCDirectDisplay.h"
 

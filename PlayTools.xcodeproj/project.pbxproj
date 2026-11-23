@@ -105,6 +105,8 @@
 		PT3A47D586DFCB4445A861C6 /* PTMCDirectDisplay.m in Sources */ = {isa = PBXBuildFile; fileRef = PT81E78ACCAB354C3FA080CA /* PTMCDirectDisplay.m */; };
 		PTE817D53CD8DE47EF901385 /* PTMCRecordingHUD.h in Headers */ = {isa = PBXBuildFile; fileRef = PT4AE6A4436A9C474BAD9539 /* PTMCRecordingHUD.h */; };
 		PT9EA24E600F25411881A745 /* PTMCRecordingHUD.m in Sources */ = {isa = PBXBuildFile; fileRef = PT033B18319DB2424B83DF5E /* PTMCRecordingHUD.m */; };
+		PT7B01A2B3C4D5E6F708192A /* PTMCHUDTheme.h in Headers */ = {isa = PBXBuildFile; fileRef = PT7B01A2B3C4D5E6F708192C /* PTMCHUDTheme.h */; };
+		PT7B01A2B3C4D5E6F708192B /* PTMCHUDTheme.m in Sources */ = {isa = PBXBuildFile; fileRef = PT7B01A2B3C4D5E6F708192D /* PTMCHUDTheme.m */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -232,6 +234,8 @@
 		PT81E78ACCAB354C3FA080CA /* PTMCDirectDisplay.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = PTMCDirectDisplay.m; sourceTree = "<group>"; };
 		PT4AE6A4436A9C474BAD9539 /* PTMCRecordingHUD.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = PTMCRecordingHUD.h; sourceTree = "<group>"; };
 		PT033B18319DB2424B83DF5E /* PTMCRecordingHUD.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = PTMCRecordingHUD.m; sourceTree = "<group>"; };
+		PT7B01A2B3C4D5E6F708192C /* PTMCHUDTheme.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = PTMCHUDTheme.h; sourceTree = "<group>"; };
+		PT7B01A2B3C4D5E6F708192D /* PTMCHUDTheme.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = PTMCHUDTheme.m; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -633,6 +637,8 @@
 		PTD9F656AD690C43208EAAAA /* MetalHUD */ = {
 			isa = PBXGroup;
 			children = (
+				PT7B01A2B3C4D5E6F708192C /* PTMCHUDTheme.h */,
+				PT7B01A2B3C4D5E6F708192D /* PTMCHUDTheme.m */,
 				PT4AE6A4436A9C474BAD9539 /* PTMCRecordingHUD.h */,
 				PT033B18319DB2424B83DF5E /* PTMCRecordingHUD.m */,
 				PT43A886B57C304871A3A1C0 /* PTMCMetalHUD.h */,
@@ -667,6 +673,7 @@
 				PT4AFCFFA6343C415396914A /* PTMCConfig.h in Headers */,
 				PT2B683287D26C46B4A22019 /* PTMCController.h in Headers */,
 				PT235BEA112D724DD1A5013E /* PTMCMetalHUD.h in Headers */,
+				PT7B01A2B3C4D5E6F708192A /* PTMCHUDTheme.h in Headers */,
 				PT4D57C667EADB4BF0BAC782 /* PTMCDirectDisplay.h in Headers */,
 				PTE817D53CD8DE47EF901385 /* PTMCRecordingHUD.h in Headers */,
 				AA71970E287A44D200623C15 /* PlayLoader.h in Headers */,
@@ -861,6 +868,7 @@
 				PT26B58ABFF681452FB0B85B /* PTMCVideoEncoder.m in Sources */,
 				PT607E1D1E767B4B84A06FE5 /* PTMCWriter.m in Sources */,
 				PT3DB4D823346740BE83A45F /* PTMCMetalHUD.m in Sources */,
+				PT7B01A2B3C4D5E6F708192B /* PTMCHUDTheme.m in Sources */,
 				PT3A47D586DFCB4445A861C6 /* PTMCDirectDisplay.m in Sources */,
 				PT9EA24E600F25411881A745 /* PTMCRecordingHUD.m in Sources */,
 				AA71970B287A44D200623C15 /* PlayLoader.m in Sources */,
