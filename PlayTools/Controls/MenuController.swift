@@ -162,19 +162,6 @@ extension UIApplication {
         )
         MenuController.rebuildCaptureMenus()
     }
-
-    @objc
-    func toggleDirectFullscreenMode(_ sender: AnyObject) {
-        let enabled = AKInterface.shared?.toggleBorderlessFullscreen() ?? false
-        PTMCDirectDisplay.optimizeAllWindows()
-        PTMCRecordingHUD.shared().showTransientStatusTitle(
-            "Direct FS",
-            detail: enabled ? "Borderless Edge-to-Edge" : "Windowed",
-            accent: enabled ? "good" : "accent",
-            duration: 1.8
-        )
-        MenuController.rebuildCaptureMenus()
-    }
 }
 
 extension UIViewController {
@@ -393,25 +380,11 @@ class MenuController {
             modifierFlags: [.command, .shift]
         )
 
-        let directFSActive = AKInterface.shared?.isBorderlessFullscreen ?? false
-        let directFSCommand = UIKeyCommand(
-            title: NSLocalizedString("menu.capture.directFullscreen", tableName: "Playtools",
-                                     value: "Direct Fullscreen (Edge-to-Edge)", comment: ""),
-            image: UIImage(systemName: directFSActive
-                ? "arrow.down.right.and.arrow.up.left"
-                : "arrow.up.left.and.arrow.down.right"),
-            action: #selector(UIApplication.toggleDirectFullscreenMode(_:)),
-            input: "D",
-            modifierFlags: [.control, .command]
-        )
-        directFSCommand.state = directFSActive ? .on : .off
-
         let statusAction = UIAction(
             title: NSLocalizedString("menu.capture.status", tableName: "Playtools",
-                                     value: "Show Capture & Display Status", comment: ""),
+                                     value: "Show Capture Status", comment: ""),
             image: UIImage(systemName: "info.circle")
         ) { _ in
-            PTMCDirectDisplay.optimizeAllWindows()
             let snapshot = PTMCController.shared().currentStatusSnapshot()
             PTMCRecordingHUD.shared().showCaptureStatusSnapshot(snapshot, duration: 4.5)
         }
@@ -483,7 +456,7 @@ class MenuController {
             image: nil,
             identifier: .captureOptionsMenu,
             options: .displayInline,
-            children: [recordCommand, cycleHUDCommand, directFSCommand, statusAction, hudMenu, overlayMenu]
+            children: [recordCommand, cycleHUDCommand, statusAction, hudMenu, overlayMenu]
         )
 
         return UIMenu(

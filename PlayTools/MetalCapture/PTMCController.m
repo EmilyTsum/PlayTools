@@ -7,7 +7,6 @@
 #import "PTMCAudioCapture.h"
 #import "PTMCMetalHook.h"
 #import "PTMCSession.h"
-#import "../Display/PTMCDirectDisplay.h"
 #import "../MetalHUD/PTMCMetalHUD.h"
 #import "../MetalHUD/PTMCRecordingHUD.h"
 #import <TargetConditionals.h>
@@ -117,7 +116,6 @@ static void ptmc_max_u64(atomic_uint_fast64_t *target, uint64_t value) {
         (void)t;
         [PTMCMetalHUD reloadFromConfig];
         [[PTMCRecordingHUD sharedHUD] reloadFromConfig];
-        [PTMCDirectDisplay reloadFromConfig];
         PTMCController *strongSelf = weakSelf;
         if (strongSelf) {
             PTMCConfig *fresh = [PTMCConfig loadCurrentConfig];
@@ -125,10 +123,7 @@ static void ptmc_max_u64(atomic_uint_fast64_t *target, uint64_t value) {
                 strongSelf->_activeConfig = fresh;
             }
         }
-        BOOL directEnabled = [PTMCDirectDisplay isEnabled];
         dispatch_async(dispatch_get_main_queue(), ^{
-            [[NSNotificationCenter defaultCenter] postNotificationName:@"io.playcover.ptmc.directDisplayChanged"
-                                                                object:@(directEnabled)];
             [[NSNotificationCenter defaultCenter] postNotificationName:@"io.playcover.ptmc.menuRebuild" object:nil];
         });
     });
@@ -160,7 +155,6 @@ static void ptmc_max_u64(atomic_uint_fast64_t *target, uint64_t value) {
         self->_metalHook.disableDisplaySync = cfg.disableDisplaySync;
         self->_metalHook.forceSDRDisplay = cfg.forceSDRDisplay;
         self->_metalHook.spoofMaxFPS = cfg.spoofMaxFPS;
-        [PTMCDirectDisplay applyToLayer:self->_metalHook.captureLayer recording:YES];
         [self->_metalHook installHooks];
         [self startHeartbeatTimer];
 
@@ -174,20 +168,15 @@ static void ptmc_max_u64(atomic_uint_fast64_t *target, uint64_t value) {
 
 - (void)stopRecordingWithCompletion:(nullable void (^)(BOOL, NSString * _Nullable, NSString * _Nullable))completion {
     dispatch_async(_controlQueue, ^{
-        CAMetalLayer *layer = self->_metalHook.captureLayer;
         if (!atomic_exchange_explicit(&self->_requested, false, memory_order_acq_rel) && !self->_session) {
             [self stopHeartbeatTimer];
             [self->_metalHook uninstallHooks];
-            [PTMCDirectDisplay applyToLayer:layer recording:NO];
-            [PTMCDirectDisplay optimizeAllWindows];
             if (completion) completion(NO, self.lastOutputPath, @"No active recording");
             return;
         }
 
         [self stopHeartbeatTimer];
         [self->_metalHook uninstallHooks];
-        [PTMCDirectDisplay applyToLayer:layer recording:NO];
-        [PTMCDirectDisplay optimizeAllWindows];
 
         PTMCSession *ending = self->_session;
         self->_session = nil;
@@ -388,7 +377,6 @@ static void ptmc_max_u64(atomic_uint_fast64_t *target, uint64_t value) {
         ? (double)PTMCTicksToNs(nowTick - _sessionStartTick) / 1e9
         : 0.0;
     PTMCAudioCapture *audioCap = [PTMCAudioCapture sharedCapture];
-    NSDictionary *displayDiag = [PTMCDirectDisplay currentDiagnostics];
 
     return @{
         @"bundleIdentifier": PTMCBundleIdentifier(),
@@ -433,8 +421,6 @@ static void ptmc_max_u64(atomic_uint_fast64_t *target, uint64_t value) {
         @"maxPresentCallUs": @(atomic_load_explicit(&_maxPresentCallUs, memory_order_relaxed)),
         @"maxEncoderQueueUs": @(session.maxEncoderQueueUs),
         @"maxVTCallbackUs": @(session.maxVTCallbackUs),
-        @"directDisplay": @([PTMCDirectDisplay isEnabled]),
-        @"displayDiagnostics": displayDiag ?: @{},
         @"timestamp": @([[NSDate date] timeIntervalSince1970])
     };
 }

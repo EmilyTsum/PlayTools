@@ -45,7 +45,6 @@ static NSString *ptmc_normalize_overlay_mode(NSString * _Nullable mode) {
     UIStackView *_detailContainer;
     UIView *_div1;
     UIView *_div2;
-    UIView *_div3;
 
     UILabel *_capturePathLabel;
     UILabel *_capturePathValue;
@@ -66,13 +65,6 @@ static NSString *ptmc_normalize_overlay_mode(NSString * _Nullable mode) {
     UILabel *_latencyValue;
     UILabel *_poolLabel;
     UILabel *_poolValue;
-
-    UILabel *_displayModeLabel;
-    UILabel *_displayModeValue;
-    UILabel *_layerFlagsLabel;
-    UILabel *_layerFlagsValue;
-    UILabel *_directStateLabel;
-    UILabel *_directStateValue;
 
     NSLayoutConstraint *_cardTopConstraint;
     NSLayoutConstraint *_cardLeadingConstraint;
@@ -395,37 +387,20 @@ static NSString *ptmc_normalize_overlay_mode(NSString * _Nullable mode) {
     UIView *rPool = [self makeKVRowWithTitle:@"Pool / Queue" outLabel:&l9 outValue:&v9];
     _poolLabel = l9; _poolValue = v9;
 
-    UILabel *l10 = nil, *v10 = nil;
-    UIView *rDisplayMode = [self makeKVRowWithTitle:@"Display Mode" outLabel:&l10 outValue:&v10];
-    _displayModeLabel = l10; _displayModeValue = v10;
-
-    UILabel *l11 = nil, *v11 = nil;
-    UIView *rLayerFlags = [self makeKVRowWithTitle:@"Layer Flags" outLabel:&l11 outValue:&v11];
-    _layerFlagsLabel = l11; _layerFlagsValue = v11;
-
-    UILabel *l12 = nil, *v12 = nil;
-    UIView *rDirectState = [self makeKVRowWithTitle:@"Direct State" outLabel:&l12 outValue:&v12];
-    _directStateLabel = l12; _directStateValue = v12;
-
     UIView *div1 = [self makeDividerView];
     UIView *div2 = [self makeDividerView];
-    UIView *div3 = [self makeDividerView];
 
     UIStackView *detailContainer = [[UIStackView alloc] initWithArrangedSubviews:@[
         div1,
         rCapturePath, rMetalHUD, rOutput, rFrames, rDrops,
         div2,
-        rAudioPath, rAudioBuf, rLat, rPool,
-        div3,
-        rDisplayMode, rLayerFlags, rDirectState
+        rAudioPath, rAudioBuf, rLat, rPool
     ]];
     detailContainer.axis = UILayoutConstraintAxisVertical;
     detailContainer.spacing = 2.5;
     [detailContainer setCustomSpacing:4.0 afterView:div1];
     [detailContainer setCustomSpacing:4.0 afterView:rDrops];
     [detailContainer setCustomSpacing:4.0 afterView:div2];
-    [detailContainer setCustomSpacing:4.0 afterView:rPool];
-    [detailContainer setCustomSpacing:4.0 afterView:div3];
     detailContainer.hidden = YES;
 
     UIStackView *root = [[UIStackView alloc] initWithArrangedSubviews:@[
@@ -459,7 +434,6 @@ static NSString *ptmc_normalize_overlay_mode(NSString * _Nullable mode) {
     _detailContainer = detailContainer;
     _div1 = div1;
     _div2 = div2;
-    _div3 = div3;
 
     [self applyThemeFontsAndWidth];
 }
@@ -482,8 +456,7 @@ static NSString *ptmc_normalize_overlay_mode(NSString * _Nullable mode) {
 
     NSArray<UILabel *> *labels = @[
         _capturePathLabel, _metalHUDLabel, _outputLabel, _framesLabel, _dropsLabel,
-        _audioPathLabel, _audioBufLabel, _latencyLabel, _poolLabel,
-        _displayModeLabel, _layerFlagsLabel, _directStateLabel
+        _audioPathLabel, _audioBufLabel, _latencyLabel, _poolLabel
     ];
     for (UILabel *lbl in labels) {
         lbl.font = lFont;
@@ -491,8 +464,7 @@ static NSString *ptmc_normalize_overlay_mode(NSString * _Nullable mode) {
 
     NSArray<UILabel *> *values = @[
         _capturePathValue, _metalHUDValue, _outputValue, _framesValue, _dropsValue,
-        _audioPathValue, _audioBufValue, _latencyValue, _poolValue,
-        _displayModeValue, _layerFlagsValue, _directStateValue
+        _audioPathValue, _audioBufValue, _latencyValue, _poolValue
     ];
     for (UILabel *val in values) {
         val.font = vFont;
@@ -646,14 +618,6 @@ static NSString *ptmc_normalize_overlay_mode(NSString * _Nullable mode) {
     _hideNoticeBlock = block;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(duration * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), block);
-}
-
-- (NSString *)formatDisplayMode:(nullable NSString *)rawMode {
-    NSString *lower = rawMode.lowercaseString ?: @"";
-    if ([lower isEqualToString:@"borderless_fs"]) return @"Borderless FS";
-    if ([lower isEqualToString:@"space_fs"]) return @"Space FS";
-    if ([lower isEqualToString:@"windowed"]) return @"Windowed";
-    return @"Unknown";
 }
 
 - (void)renderPayloadOnMain:(NSDictionary *)payload asSnapshot:(BOOL)asSnapshot {
@@ -848,27 +812,6 @@ static NSString *ptmc_normalize_overlay_mode(NSString * _Nullable mode) {
     }
     _latencyValue.text = [NSString stringWithFormat:@"%llu / %llu us", hookUs, presentUs];
     _poolValue.text = [NSString stringWithFormat:@"%lu buf · q%llu", (unsigned long)bufCount, pending];
-
-    // Display path block
-    NSDictionary *diag = [payload[@"displayDiagnostics"] isKindOfClass:[NSDictionary class]]
-        ? payload[@"displayDiagnostics"]
-        : @{};
-    NSString *winMode = [diag[@"windowMode"] isKindOfClass:[NSString class]] ? diag[@"windowMode"] : @"windowed";
-    BOOL fbo = [diag[@"framebufferOnly"] boolValue];
-    BOOL opaque = [diag[@"opaque"] boolValue];
-    NSString *blocker = [diag[@"blocker"] isKindOfClass:[NSString class]] ? diag[@"blocker"] : @"Disabled";
-
-    _displayModeValue.text = [self formatDisplayMode:winMode];
-    _layerFlagsValue.text = [NSString stringWithFormat:@"FBO:%@ · %@",
-                             fbo ? @"Yes" : @"No", opaque ? @"Opaque" : @"Alpha"];
-    _directStateValue.text = blocker;
-    if ([blocker isEqualToString:@"Direct Ready"]) {
-        _directStateValue.textColor = [PTMCHUDTheme goodColor];
-    } else if ([blocker isEqualToString:@"Disabled"]) {
-        _directStateValue.textColor = [PTMCHUDTheme mutedTextColor];
-    } else {
-        _directStateValue.textColor = [PTMCHUDTheme warnColor];
-    }
 
     [self applyVisibilityForCurrentState];
 }

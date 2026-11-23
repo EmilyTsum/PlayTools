@@ -14,7 +14,6 @@
 #import <dlfcn.h>
 #import "MetalCapture/PTMCController.h"
 #import "MetalHUD/PTMCMetalHUD.h"
-#import "Display/PTMCDirectDisplay.h"
 
 @import MachO;
 
@@ -334,7 +333,6 @@ DYLD_INTERPOSE(pt_usleep, usleep)
 
 static void __attribute__((constructor)) initialize(void) {
     [PTMCMetalHUD bootstrapEarlyEnvironment];
-    [PTMCDirectDisplay initializeIfEnabled];
     [PTMCController initializeRuntime];
 
     [PlayCover launch];

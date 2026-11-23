@@ -5,8 +5,8 @@
 
 #import "PTMCMetalHook.h"
 #import "PTMCConfig.h"
-#import "../Display/PTMCDirectDisplay.h"
 #import "../MetalHUD/PTMCMetalHUD.h"
+#import <QuartzCore/QuartzCore.h>
 #import <TargetConditionals.h>
 #if TARGET_OS_IPHONE
 #import <UIKit/UIKit.h>
@@ -591,9 +591,12 @@ static void ptmc_write_bool_prop(id obj, SEL setter, BOOL val) {
     NSUInteger _originalMaxDrawableCount;
     BOOL _hasOriginalDisplaySync;
     BOOL _originalDisplaySync;
+    BOOL _modifiedDisplaySync;
     BOOL _hasOriginalEDR;
     BOOL _originalEDR;
+    BOOL _modifiedEDR;
     CGColorSpaceRef _originalColorSpace;
+    BOOL _modifiedColorSpace;
     BOOL _hasDeveloperHUDProperties;
     BOOL _hudPolicyApplied;
     NSDictionary *_originalHUDProperties;
@@ -698,9 +701,12 @@ static void ptmc_write_bool_prop(id obj, SEL setter, BOOL val) {
         _originalFramebufferOnly = layer.framebufferOnly;
         _originalMaxDrawableCount = layer.maximumDrawableCount;
         _hasOriginalDisplaySync = ptmc_read_bool_prop(layer, syncGetter, &_originalDisplaySync);
+        _modifiedDisplaySync = NO;
         _hasOriginalEDR = ptmc_read_bool_prop(layer, edrGetter, &_originalEDR);
+        _modifiedEDR = NO;
         CGColorSpaceRef origCS = layer.colorspace;
         _originalColorSpace = origCS ? CGColorSpaceRetain(origCS) : NULL;
+        _modifiedColorSpace = NO;
         _originalHUDProperties = [PTMCMetalHUD capturePropertiesForLayer:layer
                                                                supported:&_hasDeveloperHUDProperties];
         _hudPolicyApplied = NO;
@@ -719,18 +725,23 @@ static void ptmc_write_bool_prop(id obj, SEL setter, BOOL val) {
         ptmc_read_bool_prop(layer, syncGetter, &curSync);
         if (curSync != desiredSync) {
             ptmc_write_bool_prop(layer, syncSetter, desiredSync);
+            _modifiedDisplaySync = YES;
         }
     }
     if (self.forceSDRDisplay) {
         if (_hasOriginalEDR) {
             BOOL curEDR = NO;
             ptmc_read_bool_prop(layer, edrGetter, &curEDR);
-            if (curEDR) ptmc_write_bool_prop(layer, edrSetter, NO);
+            if (curEDR) {
+                ptmc_write_bool_prop(layer, edrSetter, NO);
+                _modifiedEDR = YES;
+            }
         }
         CGColorSpaceRef sRGB = ptmc_srgb_colorspace();
         CGColorSpaceRef cur = layer.colorspace;
         if (sRGB && (!cur || !CFEqual(cur, sRGB))) {
             layer.colorspace = sRGB;
+            _modifiedColorSpace = YES;
         }
     }
     // Apply Metal HUD capture policy ONCE per session/layer to prevent per-frame HUD overlay flicker.
@@ -750,24 +761,15 @@ static void ptmc_write_bool_prop(id obj, SEL setter, BOOL val) {
 
 - (void)restoreLayerState {
     CAMetalLayer *layer = self.captureLayer;
-    if (layer) {
-        layer.framebufferOnly = [PTMCDirectDisplay isEnabled] ? YES : _originalFramebufferOnly;
-        if (_originalMaxDrawableCount >= 2 && layer.maximumDrawableCount != _originalMaxDrawableCount) {
-            layer.maximumDrawableCount = _originalMaxDrawableCount;
-        }
-        if (_hasOriginalDisplaySync) {
-            ptmc_write_bool_prop(layer, NSSelectorFromString(@"setDisplaySyncEnabled:"), _originalDisplaySync);
-        }
-        if (_hasOriginalEDR) {
-            ptmc_write_bool_prop(layer, NSSelectorFromString(@"setWantsExtendedDynamicRangeContent:"), _originalEDR);
-        }
-        if (_originalColorSpace) {
-            layer.colorspace = _originalColorSpace;
-        }
-        if (_hasDeveloperHUDProperties && _metalHUDSuppressed) {
-            [PTMCMetalHUD restorePropertiesOnLayer:layer originalProperties:_originalHUDProperties];
-        }
-    }
+    BOOL restoreSync = _modifiedDisplaySync && _hasOriginalDisplaySync;
+    BOOL origSync = _originalDisplaySync;
+    BOOL restoreEDR = _modifiedEDR && _hasOriginalEDR;
+    BOOL origEDR = _originalEDR;
+    BOOL restoreCS = _modifiedColorSpace && (_originalColorSpace != NULL);
+    CGColorSpaceRef origCS = restoreCS ? CGColorSpaceRetain(_originalColorSpace) : NULL;
+    BOOL restoreHUD = (_hasDeveloperHUDProperties && _metalHUDSuppressed);
+    NSDictionary *origHUD = _originalHUDProperties;
+
     if (_originalColorSpace) {
         CGColorSpaceRelease(_originalColorSpace);
         _originalColorSpace = NULL;
@@ -775,11 +777,41 @@ static void ptmc_write_bool_prop(id obj, SEL setter, BOOL val) {
     self.captureLayer = nil;
     _captureLayerAddr = 0;
     _hasOriginalDisplaySync = NO;
+    _modifiedDisplaySync = NO;
     _hasOriginalEDR = NO;
+    _modifiedEDR = NO;
+    _modifiedColorSpace = NO;
     _hasDeveloperHUDProperties = NO;
     _hudPolicyApplied = NO;
     _originalHUDProperties = nil;
     _metalHUDSuppressed = NO;
+
+    // Keep framebufferOnly = NO and maximumDrawableCount >= 3 to avoid swapchain reallocation blackouts.
+    // Restore only properties actually modified during capture, on main queue without implicit CA animations.
+    if (layer && (restoreSync || restoreEDR || restoreCS || restoreHUD)) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [CATransaction begin];
+            [CATransaction setDisableActions:YES];
+            if (restoreSync) {
+                ptmc_write_bool_prop(layer, NSSelectorFromString(@"setDisplaySyncEnabled:"), origSync);
+            }
+            if (restoreEDR) {
+                ptmc_write_bool_prop(layer, NSSelectorFromString(@"setWantsExtendedDynamicRangeContent:"), origEDR);
+            }
+            if (restoreCS && origCS) {
+                layer.colorspace = origCS;
+            }
+            if (restoreHUD) {
+                [PTMCMetalHUD restorePropertiesOnLayer:layer originalProperties:origHUD];
+            }
+            [CATransaction commit];
+            if (origCS) {
+                CGColorSpaceRelease(origCS);
+            }
+        });
+    } else if (origCS) {
+        CGColorSpaceRelease(origCS);
+    }
 }
 
 - (void)updateSpoofMaxFPS:(NSInteger)fps {

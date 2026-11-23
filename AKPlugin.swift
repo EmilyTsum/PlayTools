@@ -1,5 +1,5 @@
 //
-//  AKPlugin.swift
+//  MacPlugin.swift
 //  AKInterface
 //
 //  Created by Isaac Marovitz on 13/09/2022.
@@ -18,34 +18,31 @@ private struct AKAppSettingsData: Codable {
     var resizableAspectRatioHeight: Int?
 }
 
-private struct SavedWindowState {
-    var styleMask: NSWindow.StyleMask
-    var frame: NSRect
-    var level: NSWindow.Level
-    var hasShadow: Bool
-    var collectionBehavior: NSWindow.CollectionBehavior
-    var titleVisibility: NSWindow.TitleVisibility
-    var titlebarAppearsTransparent: Bool
-    var isMovable: Bool
-    var isMovableByWindowBackground: Bool
-    var contentAspectRatio: NSSize
-    var presentationOptions: NSApplication.PresentationOptions
-}
-
 class AKPlugin: NSObject, Plugin {
-    private var directDisplayEnabled: Bool =
-        ProcessInfo.processInfo.environment["PTMC_DIRECT_DISPLAY"] == "1"
-    private var savedWindowState: SavedWindowState?
-    private var hiddenTitlebarViews: [NSView] = []
-    private var pendingBorderlessAfterSpaceExit = false
-
-    private(set) var isBorderlessFullscreen: Bool = false
-
     required override init() {
         super.init()
-        if let window = self.primaryWindow() {
-            self.configureWindowChrome(window)
-            self.applyDirectDisplay(to: window)
+        if let window = NSApplication.shared.windows.first {
+            window.styleMask.insert([.resizable])
+            window.collectionBehavior = [.fullScreenPrimary, .managed, .participatesInCycle]
+            window.isMovable = true
+            window.isMovableByWindowBackground = true
+
+            if self.hideTitleBarSetting == true {
+                window.styleMask.insert([.fullSizeContentView])
+                window.titlebarAppearsTransparent = true
+                window.titleVisibility = .hidden
+                window.toolbar = nil
+                window.title = ""
+            }
+
+            if self.floatingWindowSetting == true {
+                window.level = .floating
+            }
+
+            if let aspectRatio = self.aspectRatioSetting {
+                window.contentAspectRatio = aspectRatio
+            }
+
             NSWindow.allowsAutomaticWindowTabbing = true
         }
 
@@ -53,270 +50,26 @@ class AKPlugin: NSObject, Plugin {
         NotificationCenter.default.addObserver(
             forName: NSWindow.didBecomeKeyNotification,
             object: nil,
-            queue: .main) { [weak self] notif in
-                guard let self = self, let win = notif.object as? NSWindow else { return }
-                if !self.isBorderlessFullscreen {
-                    self.configureWindowChrome(win)
+            queue: .main) { notif in
+                guard let win = notif.object as? NSWindow else { return }
+                win.styleMask.insert([.resizable])
+
+                if self.hideTitleBarSetting == true {
+                    win.styleMask.insert([.fullSizeContentView])
+                    win.titlebarAppearsTransparent = true
+                    win.titleVisibility = .hidden
+                    win.toolbar = nil
+                    win.title = ""
                 }
-                self.applyDirectDisplay(to: win)
-        }
 
-        NotificationCenter.default.addObserver(
-            forName: NSWindow.didEnterFullScreenNotification,
-            object: nil,
-            queue: .main) { [weak self] notif in
-                guard let self = self, let win = notif.object as? NSWindow else { return }
-                self.applyDirectDisplay(to: win)
-        }
+                if self.floatingWindowSetting == true {
+                    win.level = .floating
+                }
 
-        NotificationCenter.default.addObserver(
-            forName: NSWindow.didExitFullScreenNotification,
-            object: nil,
-            queue: .main) { [weak self] notif in
-                guard let self = self, let win = notif.object as? NSWindow else { return }
-                self.restoreTitlebarViewsIfNeeded()
-                self.applyDirectDisplay(to: win)
-                if self.pendingBorderlessAfterSpaceExit {
-                    self.pendingBorderlessAfterSpaceExit = false
-                    DispatchQueue.main.async {
-                        self.enterBorderlessFullscreen(win)
-                    }
+                if let aspectRatio = self.aspectRatioSetting {
+                    win.contentAspectRatio = aspectRatio
                 }
         }
-    }
-
-    private func primaryWindow() -> NSWindow? {
-        if let key = NSApplication.shared.keyWindow {
-            return key
-        }
-        if let main = NSApplication.shared.mainWindow {
-            return main
-        }
-        return NSApplication.shared.windows.first { $0.canBecomeMain || $0.styleMask.contains(.resizable) }
-            ?? NSApplication.shared.windows.first
-    }
-
-    private func configureWindowChrome(_ window: NSWindow) {
-        window.styleMask.insert([.resizable])
-        window.collectionBehavior = [.fullScreenPrimary, .managed, .participatesInCycle]
-        window.isMovable = true
-        window.isMovableByWindowBackground = true
-
-        if self.hideTitleBarSetting == true {
-            window.styleMask.insert([.fullSizeContentView])
-            window.titlebarAppearsTransparent = true
-            window.titleVisibility = .hidden
-            window.toolbar = nil
-            window.title = ""
-        }
-
-        if self.floatingWindowSetting == true {
-            window.level = .floating
-        }
-
-        if let aspectRatio = self.aspectRatioSetting {
-            window.contentAspectRatio = aspectRatio
-        }
-    }
-
-    private func applyDirectDisplay(to window: NSWindow) {
-        let isSpaceFS = window.styleMask.contains(.fullScreen)
-        let shouldFlatten = self.directDisplayEnabled || self.isBorderlessFullscreen
-
-        if shouldFlatten {
-            window.isOpaque = true
-            window.backgroundColor = .black
-            window.hasShadow = (isSpaceFS || self.isBorderlessFullscreen) ? false : window.hasShadow
-            self.flattenLayerTree(for: window)
-        }
-
-        if isSpaceFS && (self.hideTitleBarSetting || self.directDisplayEnabled) {
-            self.hideTitlebarViews(in: window)
-        } else if !self.isBorderlessFullscreen && !isSpaceFS {
-            self.restoreTitlebarViewsIfNeeded()
-        }
-    }
-
-    private func flattenLayerTree(for window: NSWindow) {
-        let roots = [window.contentView, window.contentView?.superview].compactMap { $0 }
-        for view in roots {
-            view.wantsLayer = true
-            if let layer = view.layer {
-                layer.isOpaque = true
-                layer.cornerRadius = 0
-                layer.masksToBounds = false
-                layer.shadowOpacity = 0
-                layer.opacity = 1.0
-                layer.backgroundColor = NSColor.black.cgColor
-            }
-        }
-    }
-
-    private func hideTitlebarViews(in window: NSWindow) {
-        guard let themeFrame = window.contentView?.superview else { return }
-        for subview in themeFrame.subviews where subview != window.contentView {
-            let className = NSStringFromClass(type(of: subview))
-            if className.contains("Titlebar") && !subview.isHidden {
-                subview.isHidden = true
-                if !self.hiddenTitlebarViews.contains(subview) {
-                    self.hiddenTitlebarViews.append(subview)
-                }
-            }
-        }
-    }
-
-    private func restoreTitlebarViewsIfNeeded() {
-        for view in self.hiddenTitlebarViews {
-            view.isHidden = false
-        }
-        self.hiddenTitlebarViews.removeAll()
-    }
-
-    func refreshDirectDisplayWindow(_ enabled: Bool) {
-        DispatchQueue.main.async {
-            self.directDisplayEnabled = enabled
-            if let win = self.primaryWindow() {
-                self.applyDirectDisplay(to: win)
-            }
-        }
-    }
-
-    @discardableResult
-    func toggleBorderlessFullscreen() -> Bool {
-        let next = !self.isBorderlessFullscreen
-        self.setBorderlessFullscreen(next)
-        return next
-    }
-
-    func setBorderlessFullscreen(_ enabled: Bool) {
-        DispatchQueue.main.async {
-            guard let win = self.primaryWindow() else { return }
-            if enabled {
-                if win.styleMask.contains(.fullScreen) {
-                    self.pendingBorderlessAfterSpaceExit = true
-                    win.toggleFullScreen(nil)
-                } else if !self.isBorderlessFullscreen {
-                    self.enterBorderlessFullscreen(win)
-                }
-            } else {
-                self.pendingBorderlessAfterSpaceExit = false
-                if self.isBorderlessFullscreen {
-                    self.exitBorderlessFullscreen(win)
-                }
-            }
-        }
-    }
-
-    private func enterBorderlessFullscreen(_ window: NSWindow) {
-        guard let screen = window.screen ?? NSScreen.main ?? NSScreen.screens.first else { return }
-        if self.savedWindowState == nil {
-            self.savedWindowState = SavedWindowState(
-                styleMask: window.styleMask,
-                frame: window.frame,
-                level: window.level,
-                hasShadow: window.hasShadow,
-                collectionBehavior: window.collectionBehavior,
-                titleVisibility: window.titleVisibility,
-                titlebarAppearsTransparent: window.titlebarAppearsTransparent,
-                isMovable: window.isMovable,
-                isMovableByWindowBackground: window.isMovableByWindowBackground,
-                contentAspectRatio: window.contentAspectRatio,
-                presentationOptions: NSApplication.shared.presentationOptions
-            )
-        }
-
-        self.isBorderlessFullscreen = true
-        NSApplication.shared.presentationOptions = [.hideDock, .hideMenuBar]
-        window.contentAspectRatio = NSSize(width: 0, height: 0)
-        window.styleMask = [.borderless]
-        window.level = .normal
-        window.isOpaque = true
-        window.hasShadow = false
-        window.backgroundColor = .black
-        window.isMovable = false
-        window.isMovableByWindowBackground = false
-        self.hideTitlebarViews(in: window)
-        self.flattenLayerTree(for: window)
-        window.setFrame(screen.frame, display: true)
-        window.makeKeyAndOrderFront(nil)
-    }
-
-    private func exitBorderlessFullscreen(_ window: NSWindow) {
-        self.isBorderlessFullscreen = false
-        self.restoreTitlebarViewsIfNeeded()
-        guard let saved = self.savedWindowState else {
-            NSApplication.shared.presentationOptions = []
-            return
-        }
-        self.savedWindowState = nil
-        NSApplication.shared.presentationOptions = saved.presentationOptions
-        window.styleMask = saved.styleMask
-        window.collectionBehavior = saved.collectionBehavior
-        window.titleVisibility = saved.titleVisibility
-        window.titlebarAppearsTransparent = saved.titlebarAppearsTransparent
-        window.level = saved.level
-        window.hasShadow = saved.hasShadow
-        window.isMovable = saved.isMovable
-        window.isMovableByWindowBackground = saved.isMovableByWindowBackground
-        window.contentAspectRatio = saved.contentAspectRatio
-        window.setFrame(saved.frame, display: true)
-        self.applyDirectDisplay(to: window)
-        window.makeKeyAndOrderFront(nil)
-    }
-
-    func directDisplayWindowDiagnostics() -> [String: Any] {
-        guard let window = self.primaryWindow() else {
-            return [
-                "windowMode": "windowed",
-                "windowCoversScreen": false,
-                "isScaledDisplay": false,
-                "safeAreaTop": 0
-            ]
-        }
-
-        let isSpaceFS = window.styleMask.contains(.fullScreen)
-        let screen = window.screen ?? NSScreen.main ?? NSScreen.screens.first
-        let screenFrame = screen?.frame ?? .zero
-        let coversScreen = abs(window.frame.width - screenFrame.width) <= 1.0 &&
-            abs(window.frame.height - screenFrame.height) <= 1.0
-        let safeTop = Int((screen?.safeAreaInsets.top ?? 0).rounded())
-
-        var isScaledDisplay = false
-        let displayKey = NSDeviceDescriptionKey("NSScreenNumber")
-        if let displayID = (screen?.deviceDescription[displayKey] as? NSNumber)?.uint32Value,
-           let curMode = CGDisplayCopyDisplayMode(displayID) {
-            let opts = [kCGDisplayShowDuplicateLowResolutionModes: kCFBooleanTrue] as CFDictionary
-            if let allModes = CGDisplayCopyAllDisplayModes(displayID, opts) as? [CGDisplayMode] {
-                let nativeFlag: UInt32 = 0x2000000
-                let hasNativeFlag = allModes.contains { ($0.ioFlags & nativeFlag) != 0 }
-                if hasNativeFlag {
-                    isScaledDisplay = (curMode.ioFlags & nativeFlag) == 0
-                }
-            }
-        }
-
-        let winMode: String
-        if self.isBorderlessFullscreen {
-            winMode = "borderless_fs"
-        } else if isSpaceFS {
-            winMode = "space_fs"
-        } else {
-            winMode = "windowed"
-        }
-
-        return [
-            "windowMode": winMode,
-            "windowWidth": Int(window.frame.width.rounded()),
-            "windowHeight": Int(window.frame.height.rounded()),
-            "screenWidth": Int(screenFrame.width.rounded()),
-            "screenHeight": Int(screenFrame.height.rounded()),
-            "safeAreaTop": safeTop,
-            "windowCoversScreen": coversScreen,
-            "isScaledDisplay": isScaledDisplay,
-            "hasShadow": window.hasShadow,
-            "isOpaque": window.isOpaque,
-            "backingScaleFactor": Double(window.backingScaleFactor)
-        ]
     }
 
     var screenCount: Int {
@@ -324,11 +77,11 @@ class AKPlugin: NSObject, Plugin {
     }
 
     var mousePoint: CGPoint {
-        primaryWindow()?.mouseLocationOutsideOfEventStream ?? CGPoint()
+        NSApplication.shared.windows.first?.mouseLocationOutsideOfEventStream ?? CGPoint()
     }
 
     var windowFrame: CGRect {
-        primaryWindow()?.frame ?? CGRect()
+        NSApplication.shared.windows.first?.frame ?? CGRect()
     }
 
     var isMainScreenEqualToFirst: Bool {
@@ -336,14 +89,11 @@ class AKPlugin: NSObject, Plugin {
     }
 
     var mainScreenFrame: CGRect {
-        return (NSScreen.main ?? NSScreen.screens.first)?.frame ?? CGRect()
+        return NSScreen.main!.frame as CGRect
     }
 
     var isFullscreen: Bool {
-        if self.isBorderlessFullscreen {
-            return true
-        }
-        return primaryWindow()?.styleMask.contains(.fullScreen) ?? false
+        NSApplication.shared.windows.first!.styleMask.contains(.fullScreen)
     }
 
     var cmdPressed: Bool = false
@@ -360,7 +110,7 @@ class AKPlugin: NSObject, Plugin {
     }
 
     func warpCursor() {
-        guard let firstScreen = NSScreen.screens.first else { return }
+        guard let firstScreen = NSScreen.screens.first else {return}
         let frame = windowFrame
         // Convert from NS coordinates to CG coordinates
         CGWarpMouseCursorPosition(CGPoint(x: frame.midX, y: firstScreen.frame.height - frame.midY))
@@ -494,7 +244,7 @@ class AKPlugin: NSObject, Plugin {
             }
 
             // For traffic light buttons when fullscreen
-            if event.window != self.primaryWindow() {
+            if event.window != NSApplication.shared.windows.first! {
                 return event
             }
             if consumed(event.buttonNumber, true) {

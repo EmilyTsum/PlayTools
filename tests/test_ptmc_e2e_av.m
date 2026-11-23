@@ -1,4 +1,3 @@
-#import "../PlayTools/Display/PTMCDirectDisplay.h"
 #import "../PlayTools/MetalCapture/PTMCConfig.h"
 #import "../PlayTools/MetalCapture/PTMCController.h"
 #import "../PlayTools/MetalHUD/PTMCHUDTheme.h"
@@ -250,26 +249,19 @@ static void run_capture_trial(NSString *audioFmt,
     NSString *expectedPath = includeHUD ? @"post_present_hud" : @"same_command_buffer";
     assert([presentPath isEqualToString:expectedPath]);
 
-    assert(layer.framebufferOnly == YES);
-    NSDictionary *diag = [PTMCDirectDisplay currentDiagnostics];
-    assert([diag[@"enabled"] boolValue] == YES);
-    assert([diag[@"recording"] boolValue] == NO);
-    assert([diag[@"framebufferOnly"] boolValue] == YES);
+    assert(layer.framebufferOnly == NO);
 
     NSDictionary *snap = [[PTMCController sharedController] currentStatusSnapshot];
     assert([snap[@"audioEngine"] isEqualToString:@"AUHAL"]);
     assert([snap[@"includeMetalHUDInCapture"] boolValue] == includeHUD);
-    assert([snap[@"displayDiagnostics"] isKindOfClass:[NSDictionary class]]);
 }
 
 int main(void) {
     @autoreleasepool {
         setenv("PTMC_STATUS_FILE", "/tmp/ptmc_v2_build/e2e_status.json", 1);
-        setenv("PTMC_DIRECT_DISPLAY", "1", 1);
         setenv("PTMC_HUD_MODE", "off", 1);
 
         [PTMCMetalHUD bootstrapEarlyEnvironment];
-        [PTMCDirectDisplay initializeIfEnabled];
         [PTMCController initializeRuntime];
 
         assert(fabs([PTMCHUDTheme effectiveScaleForConfig:nil] - 0.15) < 0.001);

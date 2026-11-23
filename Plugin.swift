@@ -17,7 +17,6 @@ public protocol Plugin: NSObjectProtocol {
     var mainScreenFrame: CGRect { get }
     var isMainScreenEqualToFirst: Bool { get }
     var isFullscreen: Bool { get }
-    var isBorderlessFullscreen: Bool { get }
     var cmdPressed: Bool { get }
 
     func hideCursor()
@@ -32,8 +31,4 @@ public protocol Plugin: NSObjectProtocol {
     func setupScrollWheel(_ onMoved: @escaping (CGFloat, CGFloat) -> Bool)
     func urlForApplicationWithBundleIdentifier(_ value: String) -> URL?
     func setMenuBarVisible(_ value: Bool)
-    @discardableResult func toggleBorderlessFullscreen() -> Bool
-    func setBorderlessFullscreen(_ enabled: Bool)
-    func refreshDirectDisplayWindow(_ enabled: Bool)
-    func directDisplayWindowDiagnostics() -> [String: Any]
 }

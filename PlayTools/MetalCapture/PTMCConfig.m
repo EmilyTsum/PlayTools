@@ -280,7 +280,6 @@ void PTMCResolveOutputSize(NSUInteger sourceWidth,
     cfg.hudScale = ptmc_read_double(dict, @"hudScale", "MTL_HUD_SCALE", 0.0, 0.0, 3.0);
     cfg.recordingOverlayMode = ptmc_read_string(dict, @"recordingOverlayMode", "PTMC_RECORDING_HUD", @"compact").lowercaseString;
 
-    cfg.directDisplay = ptmc_read_bool(dict, @"directDisplay", "PTMC_DIRECT_DISPLAY", NO);
     cfg.matchMacDisplay = ptmc_read_bool(dict, @"matchMacDisplay", "PTMC_MATCH_MAC_DISPLAY", NO);
     return cfg;
 }

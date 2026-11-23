@@ -14,17 +14,6 @@ public class PlayCover: NSObject {
     @objc static public func launch() {
         quitWhenClose()
         AKInterface.initialize()
-        PTMCDirectDisplay.setWindowDiagnosticsProvider {
-            return AKInterface.shared?.directDisplayWindowDiagnostics()
-        }
-        NotificationCenter.default.addObserver(
-            forName: Notification.Name("io.playcover.ptmc.directDisplayChanged"),
-            object: nil,
-            queue: .main
-        ) { notif in
-            let enabled = (notif.object as? NSNumber)?.boolValue ?? PTMCDirectDisplay.isEnabled()
-            AKInterface.shared?.refreshDirectDisplayWindow(enabled)
-        }
         UserPluginLoader.initialize()
         PlayScreen.shared.initialize()
         PlayInput.shared.initialize()
