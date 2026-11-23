@@ -21,6 +21,7 @@ FOUNDATION_EXPORT const unsigned char PlayToolsVersionString[];
 #import "PTMCConfig.h"
 #import "PTMCController.h"
 #import "PTMCMetalHUD.h"
+#import "PTMCRecordingHUD.h"
 #import "PTMCDirectDisplay.h"
 
 // This is the function that CFRunLoop calls to serve main dispatch queue

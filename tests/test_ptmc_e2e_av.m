@@ -114,6 +114,7 @@ static NSDictionary *read_status_json(NSString *path) {
 }
 
 static void run_capture_trial(NSString *audioFmt,
+                              BOOL includeHUD,
                               NSString *outputPath,
                               CAMetalLayer *layer,
                               id<MTLCommandQueue> queue,
@@ -132,7 +133,7 @@ static void run_capture_trial(NSString *audioFmt,
     cfg.audioBitrate = 192000;
     cfg.outputDirectory = [outputPath stringByDeletingLastPathComponent];
     cfg.explicitOutputFile = outputPath;
-    cfg.includeMetalHUDInCapture = NO;
+    cfg.includeMetalHUDInCapture = includeHUD;
 
     PTMCController *ctrl = [PTMCController sharedController];
     [ctrl startRecordingWithConfig:cfg];
@@ -244,7 +245,8 @@ static void run_capture_trial(NSString *audioFmt,
     assert(dropGPU.longLongValue == 0);
     assert(dropRes.longLongValue == 0);
     assert(dropEnc.longLongValue == 0);
-    assert([presentPath isEqualToString:@"same_command_buffer"]);
+    NSString *expectedPath = includeHUD ? @"post_present_hud" : @"same_command_buffer";
+    assert([presentPath isEqualToString:expectedPath]);
 }
 
 int main(void) {
@@ -292,8 +294,9 @@ int main(void) {
         AudioUnit silentUnit = create_test_audio_unit(kAudioUnitSubType_DefaultOutput, &silentState);
         AudioUnit toneUnit = create_test_audio_unit(kAudioUnitSubType_GenericOutput, &toneState);
 
-        run_capture_trial(@"pcm", @"/tmp/ptmc_v2_build/e2e_pcm.mov", layer, queue, toneUnit);
-        run_capture_trial(@"aac", @"/tmp/ptmc_v2_build/e2e_aac.mov", layer, queue, toneUnit);
+        run_capture_trial(@"pcm", NO, @"/tmp/ptmc_v2_build/e2e_pcm.mov", layer, queue, toneUnit);
+        run_capture_trial(@"aac", NO, @"/tmp/ptmc_v2_build/e2e_aac.mov", layer, queue, toneUnit);
+        run_capture_trial(@"aac", YES, @"/tmp/ptmc_v2_build/e2e_hud.mov", layer, queue, toneUnit);
 
         AudioOutputUnitStop(toneUnit);
         AudioOutputUnitStop(silentUnit);

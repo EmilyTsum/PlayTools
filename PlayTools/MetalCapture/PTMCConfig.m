@@ -278,10 +278,36 @@ void PTMCResolveOutputSize(NSUInteger sourceWidth,
     cfg.hudMode = ptmc_read_string(dict, @"hudMode", "PTMC_HUD_MODE", @"off").lowercaseString;
     cfg.hudElements = ptmc_read_string(dict, @"hudElements", "MTL_HUD_ELEMENTS", @"");
     cfg.hudScale = ptmc_read_double(dict, @"hudScale", "MTL_HUD_SCALE", 0.0, 0.0, 3.0);
+    cfg.recordingOverlayMode = ptmc_read_string(dict, @"recordingOverlayMode", "PTMC_RECORDING_HUD", @"compact").lowercaseString;
 
     cfg.directDisplay = ptmc_read_bool(dict, @"directDisplay", "PTMC_DIRECT_DISPLAY", NO);
     cfg.matchMacDisplay = ptmc_read_bool(dict, @"matchMacDisplay", "PTMC_MATCH_MAC_DISPLAY", NO);
     return cfg;
+}
+
++ (BOOL)updateRuntimeConfigKey:(NSString *)key value:(id)value {
+    if (key.length == 0 || !value) return NO;
+    NSString *path = PTMCRuntimeConfigPath();
+    if (path.length == 0) return NO;
+
+    NSDictionary *existing = [NSDictionary dictionaryWithContentsOfFile:path];
+    NSMutableDictionary *mutable = [existing isKindOfClass:[NSDictionary class]]
+        ? [existing mutableCopy]
+        : [NSMutableDictionary dictionary];
+    mutable[key] = value;
+
+    NSString *dir = [path stringByDeletingLastPathComponent];
+    [[NSFileManager defaultManager] createDirectoryAtPath:dir
+                              withIntermediateDirectories:YES
+                                               attributes:nil
+                                                    error:nil];
+    NSError *err = nil;
+    NSData *plistData = [NSPropertyListSerialization dataWithPropertyList:mutable
+                                                                  format:NSPropertyListXMLFormat_v1_0
+                                                                 options:0
+                                                                   error:&err];
+    if (!plistData || err) return NO;
+    return [plistData writeToFile:path atomically:YES];
 }
 
 - (NSString *)nextOutputPath {

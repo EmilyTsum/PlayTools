@@ -8,6 +8,8 @@
 #import "PTMCMetalHook.h"
 #import "PTMCSession.h"
 #import "../Display/PTMCDirectDisplay.h"
+#import "../MetalHUD/PTMCMetalHUD.h"
+#import "../MetalHUD/PTMCRecordingHUD.h"
 #import <TargetConditionals.h>
 #if TARGET_OS_IPHONE
 #import <UIKit/UIKit.h>
@@ -28,6 +30,8 @@
     atomic_uint_fast64_t _generation;
     atomic_uint_fast64_t _maxHookUs;
     atomic_uint_fast64_t _maxPresentCallUs;
+    uint64_t _sessionStartTick;
+    NSUInteger _heartbeatCount;
 }
 @property (nonatomic, copy, readwrite) NSString *phase;
 @property (nonatomic, copy, readwrite) NSString *statusMessage;
@@ -93,6 +97,7 @@ static void ptmc_max_u64(atomic_uint_fast64_t *target, uint64_t value) {
     NSString *startName = [NSString stringWithFormat:@"io.playcover.ptmc.start.%@", bundleID];
     NSString *stopName = [NSString stringWithFormat:@"io.playcover.ptmc.stop.%@", bundleID];
     NSString *toggleName = [NSString stringWithFormat:@"io.playcover.ptmc.toggle.%@", bundleID];
+    NSString *cfgChanged = [NSString stringWithFormat:@"io.playcover.ptmc.configChanged.%@", bundleID];
 
     int token = 0;
     __weak PTMCController *weakSelf = self;
@@ -107,6 +112,21 @@ static void ptmc_max_u64(atomic_uint_fast64_t *target, uint64_t value) {
     notify_register_dispatch(toggleName.UTF8String, &token, _controlQueue, ^(int t) {
         (void)t;
         [weakSelf toggleRecording];
+    });
+    notify_register_dispatch(cfgChanged.UTF8String, &token, _controlQueue, ^(int t) {
+        (void)t;
+        [PTMCMetalHUD reloadFromConfig];
+        [[PTMCRecordingHUD sharedHUD] reloadFromConfig];
+        PTMCController *strongSelf = weakSelf;
+        if (strongSelf) {
+            PTMCConfig *fresh = [PTMCConfig loadCurrentConfig];
+            if (!atomic_load_explicit(&strongSelf->_requested, memory_order_acquire)) {
+                strongSelf->_activeConfig = fresh;
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [[NSNotificationCenter defaultCenter] postNotificationName:@"io.playcover.ptmc.menuRebuild" object:nil];
+        });
     });
 }
 
@@ -126,6 +146,8 @@ static void ptmc_max_u64(atomic_uint_fast64_t *target, uint64_t value) {
         }
 
         self->_activeConfig = cfg;
+        self->_sessionStartTick = mach_continuous_time();
+        self->_heartbeatCount = 0;
         atomic_store_explicit(&self->_maxHookUs, 0, memory_order_relaxed);
         atomic_store_explicit(&self->_maxPresentCallUs, 0, memory_order_relaxed);
         atomic_store_explicit(&self->_requested, true, memory_order_release);
@@ -208,7 +230,8 @@ static void ptmc_max_u64(atomic_uint_fast64_t *target, uint64_t value) {
            commandBuffer:(nullable id<MTLCommandBuffer>)existingCommandBuffer
             commandQueue:(nullable id<MTLCommandQueue>)gameCommandQueue
              presentPath:(PTMCPresentPath)presentPath
-               tickTicks:(uint64_t)tickTicks {
+               tickTicks:(uint64_t)tickTicks
+        retainedDrawable:(nullable id<CAMetalDrawable>)retainedDrawable {
     (void)hook;
     (void)layer;
     if (!atomic_load_explicit(&_requested, memory_order_acquire) || !texture) return;
@@ -223,7 +246,8 @@ static void ptmc_max_u64(atomic_uint_fast64_t *target, uint64_t value) {
               commandBuffer:existingCommandBuffer
                commandQueue:gameCommandQueue
                 presentPath:presentPath
-                  tickTicks:tickTicks];
+                  tickTicks:tickTicks
+           retainedDrawable:retainedDrawable];
 }
 
 - (void)metalHook:(PTMCMetalHook *)hook didUpdateMaxPresentCallUs:(uint64_t)presentUs {
@@ -261,6 +285,7 @@ static void ptmc_max_u64(atomic_uint_fast64_t *target, uint64_t value) {
         if (s && atomic_load_explicit(&self->_requested, memory_order_acquire)) {
             s.delegate = self;
             self->_session = s;
+            self->_sessionStartTick = mach_continuous_time();
             [self publishStatusWithPhase:@"recording"
                                  message:[NSString stringWithFormat:@"Recording %lux%lu (%@ + %@)",
                                           (unsigned long)s.outputWidth, (unsigned long)s.outputHeight,
@@ -314,16 +339,19 @@ static void ptmc_max_u64(atomic_uint_fast64_t *target, uint64_t value) {
 - (void)startHeartbeatTimer {
     if (_heartbeatTimer) return;
     _heartbeatTimer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, _controlQueue);
-    dispatch_source_set_timer(_heartbeatTimer, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC),
-                              NSEC_PER_SEC, 100 * NSEC_PER_MSEC);
+    dispatch_source_set_timer(_heartbeatTimer, dispatch_time(DISPATCH_TIME_NOW, 250 * NSEC_PER_MSEC),
+                              250 * NSEC_PER_MSEC, 50 * NSEC_PER_MSEC);
     __weak PTMCController *weakSelf = self;
     dispatch_source_set_event_handler(_heartbeatTimer, ^{
         PTMCController *strongSelf = weakSelf;
         if (!strongSelf) return;
-        if (strongSelf->_session) {
+        strongSelf->_heartbeatCount++;
+        BOOL writeDisk = (strongSelf->_heartbeatCount % 4) == 0;
+        if (strongSelf->_session || atomic_load_explicit(&strongSelf->_requested, memory_order_acquire)) {
             [strongSelf publishStatusWithPhase:strongSelf.phase
                                        message:strongSelf.statusMessage
-                                       session:strongSelf->_session];
+                                       session:strongSelf->_session
+                                     writeDisk:writeDisk];
         }
     });
     dispatch_resume(_heartbeatTimer);
@@ -337,29 +365,44 @@ static void ptmc_max_u64(atomic_uint_fast64_t *target, uint64_t value) {
 }
 
 - (void)publishStatusWithPhase:(NSString *)phase message:(NSString *)message {
-    [self publishStatusWithPhase:phase message:message session:_session];
+    [self publishStatusWithPhase:phase message:message session:_session writeDisk:YES];
 }
 
 - (void)publishStatusWithPhase:(NSString *)phase message:(NSString *)message session:(nullable PTMCSession *)session {
+    [self publishStatusWithPhase:phase message:message session:session writeDisk:YES];
+}
+
+- (void)publishStatusWithPhase:(NSString *)phase
+                       message:(NSString *)message
+                       session:(nullable PTMCSession *)session
+                     writeDisk:(BOOL)writeDisk {
     self.phase = phase;
     self.statusMessage = message;
     PTMCConfig *cfg = _activeConfig ?: [PTMCConfig loadCurrentConfig];
     NSString *statusPath = cfg.statusFilePath;
-    if (statusPath.length == 0) return;
+
+    uint64_t nowTick = mach_continuous_time();
+    double elapsedSec = (_sessionStartTick > 0 && nowTick > _sessionStartTick)
+        ? (double)PTMCTicksToNs(nowTick - _sessionStartTick) / 1e9
+        : 0.0;
 
     NSDictionary *payload = @{
         @"bundleIdentifier": PTMCBundleIdentifier(),
         @"phase": phase ?: @"idle",
         @"message": message ?: @"",
         @"recording": @(self.isRecording),
+        @"elapsedSeconds": @(elapsedSec),
         @"outputPath": session.outputPath ?: self.lastOutputPath ?: @"",
         @"presentPath": [PTMCMetalHook nameForPresentPath:session.presentPath],
         @"sourceWidth": @(session.sourceWidth),
         @"sourceHeight": @(session.sourceHeight),
         @"outputWidth": @(session.outputWidth),
         @"outputHeight": @(session.outputHeight),
+        @"fps": @(cfg.fps),
         @"codec": cfg.codec ?: @"hevc",
         @"audioFormat": cfg.audioEnabled ? (cfg.audioFormat ?: @"pcm") : @"off",
+        @"hudMode": [PTMCMetalHUD currentHUDMode],
+        @"recordingOverlayMode": [PTMCRecordingHUD sharedHUD].overlayMode,
         @"capturedFrames": @(session.capturedFrames),
         @"encodedVideoFrames": @(session.encodedVideoFrames),
         @"encodedAudioBuffers": @(session.encodedAudioBuffers),
@@ -384,6 +427,9 @@ static void ptmc_max_u64(atomic_uint_fast64_t *target, uint64_t value) {
         @"directDisplay": @([PTMCDirectDisplay isEnabled]),
         @"timestamp": @([[NSDate date] timeIntervalSince1970])
     };
+
+    [[PTMCRecordingHUD sharedHUD] updateWithStatusPayload:payload];
+    if (!writeDisk || statusPath.length == 0) return;
 
     dispatch_async(_statusQueue, ^{
         NSError *err = nil;

@@ -58,6 +58,7 @@ typedef struct {
     uintptr_t cmdBufPtr;
     uintptr_t drawablePtr;
     uintptr_t texturePtr;
+    __unsafe_unretained id<CAMetalDrawable> drawable;
     __unsafe_unretained CAMetalLayer *layer;
     __unsafe_unretained id<MTLCommandQueue> queue;
     uint64_t seq;
@@ -261,6 +262,7 @@ static void ptmc_record_cmdbuf_present(id<MTLCommandBuffer> cmdBuf, id<CAMetalDr
         .cmdBufPtr = cmdPtr,
         .drawablePtr = drawPtr,
         .texturePtr = texPtr,
+        .drawable = drawable,
         .layer = layer,
         .queue = queue,
         .seq = g_cmdBufSeq++
@@ -324,6 +326,36 @@ static BOOL ptmc_claim_drawable_for_present(id<CAMetalDrawable> drawable, id<MTL
 
 // MARK: - Hook Replacements
 
+static void ptmc_schedule_post_present_hud(id<CAMetalDrawable> drawable,
+                                           CAMetalLayer *layer,
+                                           id<MTLCommandQueue> gameQueue) {
+    if (!drawable || !atomic_load_explicit(&g_hooksActive, memory_order_acquire)) return;
+    PTMCMetalHook *hook = g_activeHook;
+    if (!hook) return;
+    [hook prepareLayerIfNeeded:layer];
+    if (![drawable respondsToSelector:@selector(addPresentedHandler:)]) return;
+
+    [drawable addPresentedHandler:^(id<MTLDrawable> presented) {
+        if (!atomic_load_explicit(&g_hooksActive, memory_order_acquire)) return;
+        PTMCMetalHook *activeHook = g_activeHook;
+        id<CAMetalDrawable> camDrawable = [presented conformsToProtocol:@protocol(CAMetalDrawable)]
+            ? (id<CAMetalDrawable>)presented : nil;
+        id<MTLTexture> tex = camDrawable.texture;
+        if (!activeHook || !camDrawable || !tex) return;
+        uint64_t tick = mach_continuous_time();
+        [activeHook.delegate metalHook:activeHook
+                captureDrawableTexture:tex
+                                 layer:camDrawable.layer
+                         commandBuffer:nil
+                          commandQueue:gameQueue
+                           presentPath:PTMCPresentPathPostPresentHUD
+                             tickTicks:tick
+                      retainedDrawable:camDrawable];
+        [activeHook.delegate metalHook:activeHook
+                    didUpdateMaxHookUs:PTMCTicksToNs(mach_continuous_time() - tick) / 1000u];
+    }];
+}
+
 static void ptmc_capture_on_drawable_present(id<CAMetalDrawable> drawable) {
     if (!drawable || !atomic_load_explicit(&g_hooksActive, memory_order_acquire)) return;
     id<MTLCommandQueue> gameQueue = nil;
@@ -335,8 +367,13 @@ static void ptmc_capture_on_drawable_present(id<CAMetalDrawable> drawable) {
     id<MTLTexture> tex = drawable.texture;
     if (!hook || !tex) return;
 
-    uint64_t tick = mach_continuous_time();
     CAMetalLayer *layer = drawable.layer;
+    if (hook.includeMetalHUDInCapture) {
+        ptmc_schedule_post_present_hud(drawable, layer, gameQueue);
+        return;
+    }
+
+    uint64_t tick = mach_continuous_time();
     [hook prepareLayerIfNeeded:layer];
     PTMCPresentPath path = gameQueue ? PTMCPresentPathSameQueueDrawable : PTMCPresentPathFallbackDrawable;
     [hook.delegate metalHook:hook
@@ -345,7 +382,8 @@ static void ptmc_capture_on_drawable_present(id<CAMetalDrawable> drawable) {
                commandBuffer:nil
                 commandQueue:gameQueue
                  presentPath:path
-                   tickTicks:tick];
+                   tickTicks:tick
+            retainedDrawable:nil];
     [hook.delegate metalHook:hook
         didUpdateMaxHookUs:PTMCTicksToNs(mach_continuous_time() - tick) / 1000u];
 }
@@ -431,8 +469,11 @@ static IMP ptmc_make_replacement(PTMCHookKind kind, SEL selector, IMP orig) {
                 PTMCCmdBufPresentEntry entry = {0};
                 if (ptmc_pop_cmdbuf_present(cmdBuf, &entry)) {
                     PTMCMetalHook *hook = g_activeHook;
+                    id<CAMetalDrawable> drawable = entry.drawable;
                     id<MTLTexture> tex = (__bridge id<MTLTexture>)(void *)entry.texturePtr;
-                    if (hook && tex) {
+                    if (hook && hook.includeMetalHUDInCapture && drawable) {
+                        ptmc_schedule_post_present_hud(drawable, entry.layer, entry.queue);
+                    } else if (hook && tex) {
                         uint64_t tick = mach_continuous_time();
                         [hook prepareLayerIfNeeded:entry.layer];
                         // Primary anti-stutter path: encode directly on the game's open command buffer before commit.
@@ -442,7 +483,8 @@ static IMP ptmc_make_replacement(PTMCHookKind kind, SEL selector, IMP orig) {
                                    commandBuffer:cmdBuf
                                     commandQueue:entry.queue
                                      presentPath:PTMCPresentPathSameCommandBuffer
-                                       tickTicks:tick];
+                                       tickTicks:tick
+                                retainedDrawable:nil];
                         [hook.delegate metalHook:hook
                             didUpdateMaxHookUs:PTMCTicksToNs(mach_continuous_time() - tick) / 1000u];
                     }
@@ -568,6 +610,7 @@ static void ptmc_write_bool_prop(id obj, SEL setter, BOOL val) {
         case PTMCPresentPathSameCommandBuffer: return @"same_command_buffer";
         case PTMCPresentPathSameQueueDrawable: return @"same_queue_drawable";
         case PTMCPresentPathFallbackDrawable:  return @"fallback_drawable";
+        case PTMCPresentPathPostPresentHUD:    return @"post_present_hud";
         default: return @"none";
     }
 }

@@ -171,7 +171,8 @@
          commandBuffer:(nullable id<MTLCommandBuffer>)existingCommandBuffer
           commandQueue:(nullable id<MTLCommandQueue>)gameCommandQueue
            presentPath:(PTMCPresentPath)presentPath
-             tickTicks:(uint64_t)tick {
+             tickTicks:(uint64_t)tick
+      retainedDrawable:(nullable id<CAMetalDrawable>)retainedDrawable {
     if (!texture || !atomic_load_explicit(&_accepting, memory_order_acquire)) return;
 
     PTMCPixelFormatInfo fmtInfo = PTMCInspectPixelFormat(texture.pixelFormat);
@@ -284,6 +285,7 @@
 
     __weak PTMCSession *weakSelf = self;
     [cmdBuf addCompletedHandler:^(id<MTLCommandBuffer> completedBuf) {
+        (void)retainedDrawable;
         PTMCSession *strongSelf = weakSelf;
         if (!strongSelf) return;
         [strongSelf->_pool releaseGPUPermit];

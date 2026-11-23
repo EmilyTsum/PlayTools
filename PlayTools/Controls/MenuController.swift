@@ -206,7 +206,19 @@ var keymappingSelectors = [#selector(UIApplication.switchEditorMode(_:)),
     ]
 
 class MenuController {
+    private static var observerInstalled = false
+
     init(with builder: UIMenuBuilder) {
+        if !MenuController.observerInstalled {
+            MenuController.observerInstalled = true
+            NotificationCenter.default.addObserver(
+                forName: Notification.Name("io.playcover.ptmc.menuRebuild"),
+                object: nil,
+                queue: .main
+            ) { _ in
+                MenuController.rebuildCaptureMenus()
+            }
+        }
     #if canImport(UIKit.UIMainMenuSystem)
         if #available(iOS 26.0, *) {
             // Delay to avoid error
@@ -389,12 +401,37 @@ class MenuController {
             children: hudActions
         )
 
+        let currentOverlay = PTMCRecordingHUD.shared().overlayMode.lowercased()
+        let overlayModes: [(id: String, title: String)] = [
+            ("off", "Off"),
+            ("compact", "Compact Pill"),
+            ("detailed", "Detailed Card")
+        ]
+        let overlayActions = overlayModes.map { entry in
+            UIAction(
+                title: entry.title,
+                state: currentOverlay == entry.id ? .on : .off
+            ) { _ in
+                PTMCRecordingHUD.shared().setOverlayMode(entry.id, persist: true)
+                Toast.showOver(msg: "Recording Overlay: \(entry.title)")
+                rebuildCaptureMenus()
+            }
+        }
+        let overlayMenu = UIMenu(
+            title: NSLocalizedString("menu.capture.overlay", tableName: "Playtools",
+                                     value: "Recording Overlay", comment: ""),
+            image: UIImage(systemName: "rectangle.topthird.inset.filled"),
+            identifier: .recordingOverlayOptionsMenu,
+            options: [],
+            children: overlayActions
+        )
+
         let captureGroup = UIMenu(
             title: "",
             image: nil,
             identifier: .captureOptionsMenu,
             options: .displayInline,
-            children: [recordCommand, cycleHUDCommand, statusAction, hudMenu]
+            children: [recordCommand, cycleHUDCommand, statusAction, hudMenu, overlayMenu]
         )
 
         return UIMenu(
@@ -417,4 +454,7 @@ extension UIMenu.Identifier {
     static var captureMenu: UIMenu.Identifier { UIMenu.Identifier("io.playcover.PlayTools.menus.capture") }
     static var captureOptionsMenu: UIMenu.Identifier { UIMenu.Identifier("io.playcover.PlayTools.menus.captureOptions") }
     static var metalHUDOptionsMenu: UIMenu.Identifier { UIMenu.Identifier("io.playcover.PlayTools.menus.metalHUD") }
+    static var recordingOverlayOptionsMenu: UIMenu.Identifier {
+        UIMenu.Identifier("io.playcover.PlayTools.menus.recordingOverlay")
+    }
 }

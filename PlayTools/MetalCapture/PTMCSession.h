@@ -60,7 +60,8 @@ NS_ASSUME_NONNULL_BEGIN
          commandBuffer:(nullable id<MTLCommandBuffer>)existingCommandBuffer
           commandQueue:(nullable id<MTLCommandQueue>)gameCommandQueue
            presentPath:(PTMCPresentPath)presentPath
-             tickTicks:(uint64_t)tickTicks;
+             tickTicks:(uint64_t)tickTicks
+      retainedDrawable:(nullable id<CAMetalDrawable>)retainedDrawable;
 
 - (void)stopWithCompletion:(void (^)(BOOL success, NSString * _Nullable finalPath, NSString * _Nullable errorMessage))completion;
 

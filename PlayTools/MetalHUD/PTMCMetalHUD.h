@@ -16,6 +16,7 @@ FOUNDATION_EXPORT NSString *const kPTMCHUDElementsFull;
 @interface PTMCMetalHUD : NSObject
 
 + (void)bootstrapEarlyEnvironment;
++ (void)reloadFromConfig;
 + (NSString *)currentHUDMode;
 + (NSString *)elementsForMode:(NSString *)mode customElements:(nullable NSString *)customElements;
 + (void)setRuntimeHUDMode:(NSString *)mode;

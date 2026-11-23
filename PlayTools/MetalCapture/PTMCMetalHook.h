@@ -13,7 +13,8 @@ typedef NS_ENUM(NSUInteger, PTMCPresentPath) {
     PTMCPresentPathNone = 0,
     PTMCPresentPathSameCommandBuffer = 1,
     PTMCPresentPathSameQueueDrawable = 2,
-    PTMCPresentPathFallbackDrawable = 3
+    PTMCPresentPathFallbackDrawable = 3,
+    PTMCPresentPathPostPresentHUD = 4
 };
 
 @class PTMCMetalHook;
@@ -25,7 +26,8 @@ typedef NS_ENUM(NSUInteger, PTMCPresentPath) {
            commandBuffer:(nullable id<MTLCommandBuffer>)existingCommandBuffer
             commandQueue:(nullable id<MTLCommandQueue>)gameCommandQueue
              presentPath:(PTMCPresentPath)presentPath
-               tickTicks:(uint64_t)tickTicks;
+               tickTicks:(uint64_t)tickTicks
+        retainedDrawable:(nullable id<CAMetalDrawable>)retainedDrawable;
 
 - (void)metalHook:(PTMCMetalHook *)hook didUpdateMaxPresentCallUs:(uint64_t)presentUs;
 - (void)metalHook:(PTMCMetalHook *)hook didUpdateMaxHookUs:(uint64_t)hookUs;

@@ -55,11 +55,13 @@ FOUNDATION_EXPORT NSString *PTMCNormalizeCodecName(NSString * _Nullable raw);
 @property (nonatomic, copy) NSString *hudMode;
 @property (nonatomic, copy) NSString *hudElements;
 @property (nonatomic, assign) double hudScale;
+@property (nonatomic, copy) NSString *recordingOverlayMode;
 
 @property (nonatomic, assign) BOOL directDisplay;
 @property (nonatomic, assign) BOOL matchMacDisplay;
 
 + (instancetype)loadCurrentConfig;
++ (BOOL)updateRuntimeConfigKey:(NSString *)key value:(id)value;
 - (NSString *)nextOutputPath;
 
 @end
